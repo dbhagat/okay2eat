@@ -127,3 +127,7 @@ mark.m { background: #ffe7b3; color: #5a3600; }
   .presets { grid-template-columns: minmax(0, 1fr); }
   .verdict h2 { font-size: 28px; }
 }
+
+/* account */
+.account { border: 2px solid var(--acc); }
+.account form { margin-top: 10px; }

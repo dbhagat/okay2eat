@@ -11,9 +11,19 @@ If a product isn't in Open Food Facts, take a photo of the ingredients (read on 
 
 There's a one-tap **BAPS / sattvic** preset (no onion, garlic, egg, gelatin, meat, fish, shellfish/oysters, alcohol; dairy allowed) plus presets for top allergens, EU 14, halal, kosher, no beef, vegetarian, vegan and Jain.
 
-## No AI, no accounts
+## No AI
 
-Everything runs in the browser with plain rules: synonym lists, E-numbers and "may contain" parsing in [`js/rules.js`](js/rules.js). No AI API is called. The block list and saved products live in the phone's `localStorage`. The only network calls are the Open Food Facts lookup (just the barcode number) and, the first time someone uses a label photo, downloading the Tesseract OCR engine from jsDelivr.
+Everything runs on plain rules: synonym lists, E-numbers and "may contain" parsing in [`js/rules.js`](js/rules.js). No AI API is called. The only outside calls are the Open Food Facts lookup (just the barcode number) and, the first time someone uses a label photo, downloading the Tesseract OCR engine from jsDelivr.
+
+## Accounts (optional)
+
+Without an account, the block list and saved products live in the phone's `localStorage`.
+
+With `DATABASE_URL` set, people can sign in with just their email: they get a magic link (valid 15 minutes, works once), and the session cookie lasts 30 days. Their block list and the ingredients they typed in for unknown barcodes are saved in Postgres and synced to every phone they sign in on, with a copy kept on the phone for offline use. Signing out removes their data from that phone. On first sign-in, whatever was already on the phone is merged into the account.
+
+Security notes: tokens and session ids are stored only as SHA-256 hashes; the cookie is `HttpOnly`, `Secure`, `SameSite=Lax`; write requests must be JSON from the same origin; magic-link requests are limited to 5 per email and 20 per IP per hour. The email link opens the app, which then POSTs the token, so email link scanners that only fetch the page don't use it up.
+
+API: `POST /api/auth/request {email}`, `POST /api/auth/verify {token}`, `POST /api/auth/logout`, `GET /api/me`, `GET /api/data`, `PUT /api/list {items}`, `PUT /api/products/:barcode`, `DELETE /api/products`.
 
 ## How it's built
 
@@ -25,21 +35,35 @@ Plain HTML, CSS and ES modules, no build step.
 | `js/rules.js` | Ingredient groups, synonyms, presets and the red/green matcher |
 | `vendor/` | [barcode-detector](https://github.com/Sec-ant/barcode-detector) polyfill + ZXing WebAssembly (MIT), used where the browser has no native `BarcodeDetector` (iPhone Safari, desktop Firefox/Safari) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Installable PWA, works offline for saved products |
-| `server.js` | Zero-dependency static server for Railway (listens on `$PORT`) |
+| `server/` | Node server for Railway: static files, accounts API (`api.js`), Postgres schema (`db.js`, created automatically on start), magic-link email via Resend (`mailer.js`) |
 | `tests/` | Matcher tests (`npm test`) |
 
 ## Run locally
 
 ```sh
+npm install
 npm test     # matcher tests
-npm start    # http://localhost:8080
+npm start    # http://localhost:8080, accounts off
+
+# with accounts, printing sign-in links to the console instead of emailing:
+DATABASE_URL=postgres://localhost/okay2eat MAIL_DEV_LOG=1 npm start
 ```
 
 The camera needs HTTPS (or `localhost`). To test on a phone, use the deployed URL.
 
 ## Deploy
 
-Railway: connect this repo; it runs `npm start` (`node server.js`). Any static host also works, since the app is just files.
+Railway: connect this repo; it runs `npm start`. Environment variables on the app service:
+
+| Variable | Value |
+| --- | --- |
+| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (reference to the Railway Postgres service) |
+| `RESEND_API_KEY` | API key from resend.com |
+| `MAIL_FROM` | e.g. `Okay2Eat <login@yourdomain.com>`, on a domain verified in Resend |
+| `APP_URL` | `https://okay2eat-production.up.railway.app` (used to build the email link) |
+| `NODE_ENV` | `production` |
+
+Without `DATABASE_URL` the app still works, just without sign-in. Any static host also works for that mode.
 
 ## Changing the rules
 

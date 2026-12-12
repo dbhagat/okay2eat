@@ -1,11 +1,13 @@
-// Tiny zero-dependency static file server for Railway (or any Node host).
+// Okay2Eat server: serves the app's static files and, when DATABASE_URL is set, the accounts API.
 // Railway sets PORT; locally it defaults to 8080.
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { enabled, migrate, cleanup } from './db.js';
+import { handleApi } from './api.js';
 
-const ROOT = fileURLToPath(new URL('.', import.meta.url));
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PORT = Number(process.env.PORT) || 8080;
 
 // Only these folders/files are served; nothing else in the repo is exposed.
@@ -28,14 +30,16 @@ const SECURITY = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'Permissions-Policy': 'camera=(self), microphone=(), geolocation=()',
+  'X-Frame-Options': 'DENY',
 };
 
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x');
     let path = decodeURIComponent(url.pathname);
-    if (path === '/' || path === '') path = '/index.html';
     if (path === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('ok'); return; }
+    if (path.startsWith('/api/')) return handleApi(req, res, path);
+    if (path === '/' || path === '') path = '/index.html';
 
     const rel = normalize(path).replace(/^([/\\])+/, '');
     const top = rel.split(/[/\\]/)[0];
@@ -45,10 +49,9 @@ createServer(async (req, res) => {
     const info = await stat(file).catch(() => null);
     if (!info || !info.isFile()) return notFound(res);
 
-    const ext = extname(file);
     const headers = {
       ...SECURITY,
-      'Content-Type': TYPES[ext] || 'application/octet-stream',
+      'Content-Type': TYPES[extname(file)] || 'application/octet-stream',
       'Content-Length': info.size,
       // App code and the service worker must update promptly; vendored libraries rarely change.
       'Cache-Control': top === 'vendor' || top === 'icons' ? 'public, max-age=604800' : 'no-cache',
@@ -58,12 +61,25 @@ createServer(async (req, res) => {
     res.writeHead(200, headers);
     res.end(await readFile(file));
   } catch (e) {
-    res.writeHead(500, { 'Content-Type': 'text/plain' });
+    console.error(e);
+    if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain' });
     res.end('Server error');
   }
-}).listen(PORT, () => console.log(`Okay2Eat listening on port ${PORT}`));
+});
 
 function notFound(res) {
   res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
   res.end('Not found');
 }
+
+try {
+  await migrate();
+  if (enabled) {
+    await cleanup();
+    setInterval(() => cleanup().catch(e => console.error('cleanup', e.message)), 60 * 60 * 1000).unref();
+  }
+} catch (e) {
+  console.error('Database setup failed:', e.message);
+  process.exit(1);
+}
+server.listen(PORT, () => console.log(`Okay2Eat listening on port ${PORT}` + (enabled ? ' (accounts on)' : ' (accounts off: no DATABASE_URL)')));

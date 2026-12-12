@@ -1,0 +1,68 @@
+// Postgres connection and schema. Accounts are optional: without DATABASE_URL
+// the app still runs, it just keeps everything on the phone.
+import pg from 'pg';
+
+export const enabled = !!process.env.DATABASE_URL;
+
+export const pool = enabled ? new pg.Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: Number(process.env.PG_POOL_MAX) || 5,
+  // Railway's private network needs no TLS; its public proxy URL does.
+  ssl: process.env.PGSSL === '1' ? { rejectUnauthorized: false } : undefined,
+}) : null;
+
+export const q = (text, params) => pool.query(text, params);
+
+const SCHEMA = `
+create table if not exists users (
+  id            bigserial primary key,
+  email         text not null unique,
+  created_at    timestamptz not null default now(),
+  last_login_at timestamptz
+);
+
+create table if not exists login_tokens (
+  token_hash text primary key,
+  email      text not null,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  used_at    timestamptz,
+  ip         text
+);
+create index if not exists login_tokens_email_created on login_tokens (email, created_at);
+
+create table if not exists sessions (
+  id_hash      text primary key,
+  user_id      bigint not null references users(id) on delete cascade,
+  created_at   timestamptz not null default now(),
+  expires_at   timestamptz not null,
+  last_seen_at timestamptz not null default now(),
+  user_agent   text
+);
+create index if not exists sessions_user on sessions (user_id);
+
+create table if not exists block_lists (
+  user_id    bigint primary key references users(id) on delete cascade,
+  items      jsonb not null default '[]'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists saved_products (
+  user_id    bigint not null references users(id) on delete cascade,
+  code       text not null,
+  data       jsonb not null,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, code)
+);
+`;
+
+export async function migrate() {
+  if (!enabled) return;
+  await q(SCHEMA);
+}
+
+export async function cleanup() {
+  if (!enabled) return;
+  await q(`delete from login_tokens where expires_at < now() - interval '1 day'`);
+  await q(`delete from sessions where expires_at < now()`);
+}

@@ -97,6 +97,24 @@
 
 <!-- ================= BLOCK LIST ================= -->
 <section id="v-list" role="tabpanel" aria-labelledby="tab-list" hidden>
+  <div class="panel account" id="account" hidden>
+    <div id="acct-out">
+      <b>Keep your list on every device</b>
+      <p class="small" style="margin:4px 0 0">Sign in with your email. We'll send you a link, no password needed.</p>
+      <form class="row" id="f-login">
+        <label class="sr" for="email">Email address</label>
+        <input type="email" id="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required>
+        <button class="btn" id="b-login">Email me a link</button>
+      </form>
+      <p class="small" id="login-msg" role="status" hidden></p>
+    </div>
+    <div id="acct-in" hidden>
+      <b>Signed in</b>
+      <p class="small" style="margin:4px 0 0"><span id="acct-email"></span><br><span id="acct-sync">Your list is saved to your account.</span></p>
+      <div class="row"><button class="btn ghost" id="b-logout">Sign out</button></div>
+    </div>
+  </div>
+
   <div class="panel">
     <label for="add"><b>Add an ingredient</b></label>
     <div class="row">
@@ -116,7 +134,7 @@
   <h2 class="h">Saved products</h2>
   <p class="small" id="saved-count"></p>
   <div class="row"><button class="btn ghost" id="b-forget">Forget saved products</button></div>
-  <p class="note">Your list and saved products stay on this phone. Only the barcode number goes to Open Food Facts for the lookup, and label photos are read on the phone itself.</p>
+  <p class="note" id="privacy">Your list and saved products stay on this phone. Only the barcode number goes to Open Food Facts for the lookup, and label photos are read on the phone itself.</p>
 </section>
 
 </div>

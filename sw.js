@@ -1,6 +1,6 @@
 // Okay2Eat service worker: keeps the app working offline.
 // Bump VERSION whenever app files change so phones pick up the new version.
-const VERSION = 'okay2eat-v1';
+const VERSION = 'okay2eat-v2';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'css/app.css', 'js/app.js', 'js/rules.js',
@@ -21,6 +21,7 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return; // Open Food Facts, CDN: straight to network
+  if (url.pathname.startsWith('/api/')) return; // account data: never cached
   // Network first for app files so updates show up; fall back to cache when offline.
   e.respondWith(
     fetch(e.request).then(r => {

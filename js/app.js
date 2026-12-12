@@ -17,14 +17,18 @@ let list = [];        // [{k:'onion'} | {c:'custom term'}]
 let products = {};    // barcode -> {code,name,brand,img,text,traces,allergens,nonVeg,foreign,source:'off'|'you',at}
 let prev = null;      // undo snapshot of list
 let current = null;   // barcode being checked or entered (null = no barcode)
+let account = null;   // {email} when signed in
 
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(LS) || 'null');
-    if (s) { list = (s.list || []).filter(it => (it.k && K[it.k]) || it.c); products = s.products || {}; }
+    if (s) { list = (s.list || []).filter(it => (it.k && K[it.k]) || it.c); products = s.products || {}; account = s.account || null; }
   } catch (e) { /* ignore corrupt storage */ }
 }
-function save() { try { localStorage.setItem(LS, JSON.stringify({ list, products })); } catch (e) { toast('Could not save on this device'); } }
+function save() {
+  try { localStorage.setItem(LS, JSON.stringify({ list, products, account })); } catch (e) { toast('Could not save on this device'); }
+  queueListSync();
+}
 const has = it => list.some(x => (x.k && x.k === it.k) || (x.c && it.c && x.c === it.c));
 
 // ---------------------------------------------------------------- tabs & list UI
@@ -335,7 +339,7 @@ function submitEnter() {
   if (current) {
     const old = products[current] || enterProduct || {};
     const p = { code: current, name: old.name || '', brand: old.brand || '', img: old.img || '', text, traces: [], allergens: [], nonVeg: false, foreign: false, source: 'you', at: Date.now() };
-    products[current] = p; save(); render();
+    products[current] = p; save(); render(); pushProduct(p);
     toast('Saved for barcode ' + current);
     showProduct(p);
   } else {
@@ -395,6 +399,155 @@ async function readLabel(file) {
   }
 }
 
+
+// ---------------------------------------------------------------- accounts (optional, magic link)
+// The server keeps each user's list. The phone keeps a copy so scanning works offline.
+let accountsOn = false, syncTimer = null, lastSynced = null;
+const DIRTY = 'okay2eat.dirty';
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, {
+    method: opts.method || 'GET', credentials: 'same-origin',
+    headers: opts.body ? { 'Content-Type': 'application/json' } : {},
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  let j = null; try { j = await r.json(); } catch (e) { /* empty */ }
+  if (!r.ok) { const e = new Error((j && j.error) || 'HTTP ' + r.status); e.status = r.status; e.code = j && j.error; throw e; }
+  return j;
+}
+
+function renderAccount() {
+  $('account').hidden = !accountsOn && !account;
+  $('acct-out').hidden = !!account; $('acct-in').hidden = !account;
+  if (account) $('acct-email').textContent = account.email;
+  $('privacy').textContent = account
+    ? 'Your list and the ingredients you type in are saved to your account and kept on this phone for offline use. Only the barcode number goes to Open Food Facts, and label photos are read on the phone itself.'
+    : 'Your list and saved products stay on this phone. Only the barcode number goes to Open Food Facts for the lookup, and label photos are read on the phone itself.';
+}
+function syncNote(m) { $('acct-sync').textContent = m; }
+
+function queueListSync() {
+  if (!account) return;
+  const now = JSON.stringify(list);
+  if (now === lastSynced) return;
+  localStorage.setItem(DIRTY, '1');
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(pushList, 600);
+}
+async function pushList() {
+  if (!account) return;
+  const body = { items: list };
+  try {
+    await api('/api/list', { method: 'PUT', body });
+    lastSynced = JSON.stringify(list); localStorage.removeItem(DIRTY);
+    syncNote('Your list is saved to your account.');
+  } catch (e) {
+    if (e.status === 401) return signedOutByServer();
+    syncNote('Not synced yet (offline?). It will sync when you’re back online.');
+  }
+}
+async function pushProduct(p) {
+  if (!account || p.source !== 'you') return;
+  try { await api('/api/products/' + p.code, { method: 'PUT', body: p }); } catch (e) { if (e.status === 401) signedOutByServer(); }
+}
+async function deleteProducts() {
+  if (!account) return;
+  try { await api('/api/products', { method: 'DELETE' }); } catch (e) { if (e.status === 401) signedOutByServer(); }
+}
+
+// Bring the server's copy onto the phone. mergeLocal: also keep what was on the phone (first sign-in).
+async function applyServerData(data, mergeLocal) {
+  const server = Array.isArray(data.list) ? data.list : [];
+  const dirty = localStorage.getItem(DIRTY) === '1';
+  if (mergeLocal || dirty || data.list == null) {
+    const merged = [...server];
+    for (const it of list) if (!merged.some(x => (x.k && x.k === it.k) || (x.c && it.c && x.c === it.c))) merged.push(it);
+    list = merged;
+  } else {
+    list = server.filter(it => (it.k && K[it.k]) || it.c);
+  }
+  for (const p of data.products || []) if (p && p.code) products[p.code] = p;
+  if (mergeLocal) {
+    const mine = Object.values(products).filter(p => p.source === 'you' && !(data.products || []).some(x => x.code === p.code));
+    mine.forEach(pushProduct);
+  }
+  lastSynced = JSON.stringify(server);
+  save(); render();
+  if (JSON.stringify(list) !== lastSynced) await pushList();
+}
+
+function signedOutByServer() {
+  account = null; save(); renderAccount();
+  toast('Your sign-in expired. Sign in again to sync.');
+}
+
+async function initAccount() {
+  // Coming back from the email link?
+  const params = new URLSearchParams(location.search);
+  const token = params.get('login');
+  if (token) {
+    params.delete('login');
+    history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params : ''));
+  }
+  try {
+    const me = await api('/api/me');
+    accountsOn = true;
+    if (token) {
+      try {
+        const r = await api('/api/auth/verify', { method: 'POST', body: { token } });
+        account = { email: r.user.email };
+        await applyServerData(r, true);
+        toast('Signed in as ' + account.email);
+        if (list.length) tab('scan');
+      } catch (e) {
+        tab('list');
+        $('login-msg').hidden = false;
+        $('login-msg').textContent = 'That sign-in link has expired or was already used. Enter your email to get a new one.';
+      }
+    } else if (me.user) {
+      account = { email: me.user.email };
+      const data = await api('/api/data');
+      await applyServerData(data, false);
+      if (list.length && !$('v-list').hidden) tab('scan');
+    } else if (account) {
+      // Phone thought it was signed in, server disagrees (expired or signed out elsewhere).
+      signedOutByServer();
+    }
+    if (me.user === null && me.mail === false) $('acct-out').querySelector('p').textContent = 'Sign-in by email isn’t switched on yet.';
+  } catch (e) {
+    // Offline, or this server has no accounts (static hosting). Keep working from the phone's copy.
+    accountsOn = !!account;
+    if (account) syncNote('Offline. Using the copy on this phone.');
+  }
+  save(); renderAccount();
+}
+
+$('f-login').onsubmit = async e => {
+  e.preventDefault();
+  const email = $('email').value.trim();
+  const m = $('login-msg'); m.hidden = false;
+  $('b-login').disabled = true;
+  try {
+    await api('/api/auth/request', { method: 'POST', body: { email } });
+    m.textContent = 'Check your email. We sent a sign-in link to ' + email + '. Open it on this phone. It works for 15 minutes.';
+  } catch (err) {
+    m.textContent = err.code === 'bad_email' ? 'That doesn’t look like an email address.'
+      : err.code === 'slow_down' ? 'Too many links requested. Wait a few minutes and try again.'
+      : err.code === 'mail_disabled' ? 'Sign-in by email isn’t switched on yet.'
+      : 'Couldn’t send the link. Check your connection and try again.';
+  } finally { $('b-login').disabled = false; }
+};
+$('b-logout').onclick = async () => {
+  try { await api('/api/auth/logout', { method: 'POST', body: {} }); } catch (e) { /* signing out locally anyway */ }
+  // Remove this person's data from the phone so the next person starts clean.
+  account = null; list = []; products = {}; lastSynced = null; prev = null;
+  localStorage.removeItem(DIRTY);
+  $('b-undo').hidden = true; $('email').value = ''; $('login-msg').hidden = true;
+  save(); render(); renderAccount(); hideResult();
+  toast('Signed out');
+};
+window.addEventListener('online', () => { if (account && localStorage.getItem(DIRTY) === '1') pushList(); });
+
 // ---------------------------------------------------------------- wiring
 $('tab-scan').onclick = () => tab('scan');
 $('tab-list').onclick = () => tab('list');
@@ -430,10 +583,11 @@ $('presets').onclick = e => {
 };
 $('b-undo').onclick = () => { if (prev == null) return; list = JSON.parse(prev); prev = null; $('b-undo').hidden = true; save(); render(); toast('Undone'); };
 $('b-clear').onclick = () => { if (!list.length) return; snapshot(); list = []; save(); render(); toast('List cleared. Tap Undo to bring it back.'); };
-$('b-forget').onclick = () => { products = {}; save(); render(); toast('Saved products forgotten'); };
+$('b-forget').onclick = () => { products = {}; save(); render(); deleteProducts(); toast('Saved products forgotten'); };
 
-load(); render();
+load(); render(); renderAccount();
 if (!list.length) tab('list');
+initAccount();
 
 // Allow deep links like ?code=3017620422003 (handy for testing on a laptop).
 const qs = new URLSearchParams(location.search).get('code');
