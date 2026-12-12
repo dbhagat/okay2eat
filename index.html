@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Okay2Eat</title>
+<meta name="description" content="Scan a food barcode and see at a glance whether it's okay for you to eat, based on your own list of ingredients you avoid.">
+<meta name="theme-color" content="#1f2a22">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Okay2Eat">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#f2b705"/><path d="M17 33l10 10 20-22" fill="none" stroke="#1f2a22" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <h1>Okay2Eat</h1>
+    </div>
+    <p class="sub" id="sub">Your block list is empty. Add what you never eat.</p>
+    <nav role="tablist" aria-label="Sections">
+      <button role="tab" id="tab-scan" aria-controls="v-scan" aria-selected="true">Scan</button>
+      <button role="tab" id="tab-list" aria-controls="v-list" aria-selected="false">My block list</button>
+    </nav>
+  </div>
+</header>
+
+<main>
+<div class="wrap">
+
+<!-- ================= SCAN ================= -->
+<section id="v-scan" role="tabpanel" aria-labelledby="tab-scan">
+
+  <div id="scanner" class="scanner">
+    <video id="video" playsinline muted autoplay aria-label="Camera view"></video>
+    <div class="frame" aria-hidden="true"><span></span></div>
+    <div class="scan-idle" id="scan-idle">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>
+      <button class="btn big" id="b-start">Scan a barcode</button>
+      <p class="small" id="scan-msg">Point your camera at the barcode on the pack.</p>
+    </div>
+    <div class="scan-live" id="scan-live" hidden>
+      <p class="hint" id="scan-hint">Hold the barcode inside the box</p>
+      <div class="scan-btns">
+        <button class="btn ghost light" id="b-torch" hidden>Light</button>
+        <button class="btn ghost light" id="b-stop">Stop</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="row manual">
+    <label class="sr" for="code">Barcode number</label>
+    <input type="text" id="code" inputmode="numeric" autocomplete="off" placeholder="Or type the barcode number">
+    <button class="btn" id="b-code">Check</button>
+  </div>
+  <div class="row alt">
+    <button class="btn ghost" id="b-photo">No barcode? Photo of label</button>
+    <button class="btn ghost" id="b-paste">Paste ingredients</button>
+  </div>
+  <input type="file" id="f-photo" accept="image/*" capture="environment" hidden>
+
+  <!-- result -->
+  <div id="result" hidden>
+    <div class="verdict" id="verdict" role="status" aria-live="polite"></div>
+    <div class="panel" id="product" hidden></div>
+    <div class="row">
+      <button class="btn" id="b-again">Scan another</button>
+      <button class="btn ghost" id="b-fix" hidden>Ingredients wrong? Fix them</button>
+    </div>
+    <div id="detail"></div>
+  </div>
+
+  <!-- fallback: enter ingredients -->
+  <div class="panel" id="enter" hidden>
+    <h2 class="h" id="enter-title">Enter the ingredients</h2>
+    <p class="small" id="enter-msg"></p>
+    <div class="row">
+      <button class="btn ghost" id="b-enter-photo">Take a photo of the ingredients</button>
+    </div>
+    <p class="small" id="ocr-msg" hidden></p>
+    <label class="sr" for="txt">Ingredients</label>
+    <textarea id="txt" placeholder="e.g. Wheat flour, sugar, palm oil, whey powder, onion powder, salt"></textarea>
+    <div class="row">
+      <button class="btn" id="b-check">Check</button>
+      <button class="btn ghost" id="b-cancel">Cancel</button>
+      <button class="btn ghost" id="b-sample">Try an example</button>
+    </div>
+  </div>
+
+  <p class="foot small">Product data from <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>, a free database anyone can edit. Labels change, and some additives (like E471) can be plant or animal. When it matters, read the pack.</p>
+</section>
+
+<!-- ================= BLOCK LIST ================= -->
+<section id="v-list" role="tabpanel" aria-labelledby="tab-list" hidden>
+  <div class="panel">
+    <label for="add"><b>Add an ingredient</b></label>
+    <div class="row">
+      <input type="search" id="add" placeholder="e.g. onion, gelatin, sesame" autocomplete="off">
+      <button class="btn" id="b-add">Add</button>
+    </div>
+    <div class="sugg" id="sugg"></div>
+    <p class="note">Known items also catch their hidden forms. Blocking gelatin catches E441 and collagen; blocking onion catches onion powder, shallots and leeks.</p>
+  </div>
+  <h2 class="h">Blocked</h2>
+  <div class="chips" id="chips"></div>
+  <p class="small" id="empty">Nothing yet. Start with a preset below.</p>
+  <div class="row"><button class="btn ghost" id="b-undo" hidden>Undo</button><button class="btn ghost" id="b-clear">Clear list</button></div>
+  <h2 class="h">Quick add</h2>
+  <div class="presets" id="presets"></div>
+
+  <h2 class="h">Saved products</h2>
+  <p class="small" id="saved-count"></p>
+  <div class="row"><button class="btn ghost" id="b-forget">Forget saved products</button></div>
+  <p class="note">Your list and saved products stay on this phone. Only the barcode number goes to Open Food Facts for the lookup, and label photos are read on the phone itself.</p>
+</section>
+
+</div>
+</main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="vendor/barcode-detector/ponyfill.js" defer></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

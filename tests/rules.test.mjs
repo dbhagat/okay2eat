@@ -1,0 +1,89 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { analyse, PRESETS, resolveItem, validBarcode, highlight } from '../js/rules.js';
+
+const baps = PRESETS.find(p => p.id === 'baps').k.map(k => ({ k }));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const names = r => r.map(x => x.it.k || x.it.c).sort();
+
+test('BAPS preset: clean snack is green', () => {
+  const r = analyse('Potatoes, sunflower oil, salt, milk powder, sugar', baps);
+  assert.equal(r.ok, true);
+  assert.equal(r.red.length, 0);
+});
+
+test('dairy is allowed under BAPS', () => {
+  const r = analyse('Whey powder (milk), butter, cheese (milk, salt, microbial rennet)', baps);
+  assert.equal(r.ok, true);
+});
+
+test('hidden onion and garlic powder are red', () => {
+  const r = analyse('Corn, vegetable oil, seasoning (salt, onion powder, garlic powder, paprika)', baps);
+  assert.equal(r.ok, false);
+  assert.deepEqual(names(r.red), ['garlic', 'onion']);
+});
+
+test('gelatin as E441 / E-441 / E 441 is red', () => {
+  for (const t of ['Sugar, glucose syrup, E441, citric acid', 'Sugar, E-441', 'Sugar, E 441']) {
+    const r = analyse(t, baps);
+    assert.equal(r.ok, false, t);
+    assert.ok(names(r.red).includes('gelatin'), t);
+  }
+});
+
+test('egg albumin, fish sauce and oyster sauce are red', () => {
+  assert.deepEqual(names(analyse('Water, egg albumin, starch', baps).red), ['egg']);
+  assert.deepEqual(names(analyse('Soy sauce, fish sauce, sugar', baps).red), ['fish']);
+  assert.deepEqual(names(analyse('Oyster flavoured sauce (oyster extract), sugar', baps).red), ['shellfish']);
+});
+
+test('oyster mushroom and eggplant are not flagged', () => {
+  const r = analyse('Oyster mushrooms, eggplant, coconut milk', baps);
+  assert.equal(r.ok, true);
+  assert.equal(r.care.length, 0);
+});
+
+test('may-contain traces and E471 stay green with extra care', () => {
+  const r = analyse('Wheat flour, sugar, emulsifier (E471), natural flavouring. May contain traces of egg.', baps);
+  assert.equal(r.ok, true);
+  const care = names(r.care);
+  assert.ok(care.includes('egg'));
+  assert.ok(care.includes('pork'));
+});
+
+test('Open Food Facts traces tags give extra care, not red', () => {
+  const r = analyse('Sugar, cocoa butter', baps, { traces: ['eggs'] });
+  assert.equal(r.ok, true);
+  assert.deepEqual(names(r.care), ['egg']);
+});
+
+test('Open Food Facts _underscore_ allergen markup still matches', () => {
+  const r = analyse('Pasta (durum wheat), _egg_ 20%', baps);
+  assert.equal(r.ok, false);
+});
+
+test('custom item', () => {
+  const list = [resolveItem('asafoetida')];
+  assert.deepEqual(list, [{ c: 'asafoetida' }]);
+  assert.equal(analyse('Rice, asafoetida, salt', list).ok, false);
+});
+
+test('typed synonyms resolve to groups', () => {
+  assert.deepEqual(resolveItem('gelatine'), { k: 'gelatin' });
+  assert.deepEqual(resolveItem('Onion'), { k: 'onion' });
+});
+
+test('barcode checksum', () => {
+  assert.equal(validBarcode('3017620422003'), true);
+  assert.equal(validBarcode('3017620422004'), false);
+  assert.equal(validBarcode('012345678905'), true);
+});
+
+test('highlight marks red and care terms', () => {
+  const text = 'Sugar, E 441, onion powder. May contain egg.';
+  const r = analyse(text, baps);
+  const h = highlight(text, r.res, esc);
+  assert.match(h, /<mark>E 441<\/mark>/);
+  assert.match(h, /<mark>onion powder<\/mark>/);
+  assert.match(h, /<mark class="m">egg<\/mark>/);
+});

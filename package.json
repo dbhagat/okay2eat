@@ -1,0 +1,14 @@
+{
+  "name": "okay2eat",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Scan a food barcode and check it against your personal ingredient block list.",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
