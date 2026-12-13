@@ -27,9 +27,9 @@ Security notes: tokens and session ids are stored only as SHA-256 hashes; the co
 
 ### Shared product database
 
-When a barcode isn't in Open Food Facts (or has no ingredient list) and a signed-in user types or photographs the ingredients, they're saved to their own history **and** to a shared `shared_products` table. The next person to scan that barcode, signed in or not, gets a result from it, with a note saying it wasn't found in the barcode database and came from Okay2Eat's own database. Lookup order: your own saved entry, then Open Food Facts, then the shared database, then "not found". Anyone signed in can correct a shared entry with Fix; the latest version wins and `edits` counts the changes. People who aren't signed in keep their entries on the phone only.
+When a barcode isn't in Open Food Facts (or has no ingredient list) and someone types or photographs the ingredients, they're saved to their own history **and** to a shared `shared_products` table. The next person to scan that barcode, signed in or not, gets a result from it, with a note saying it wasn't found in the barcode database and came from Okay2Eat's own database. Lookup order: your own saved entry, then Open Food Facts, then the shared database, then "not found". Anyone can add a barcode that isn't there yet (rate-limited per IP). Changing an existing shared entry with Fix needs sign-in; the latest version wins and `edits` counts the changes. Entries added offline are shared the next time the app is online.
 
-API: `GET /api/shared/:barcode` (public), `POST /api/auth/request {email}`, `POST /api/auth/verify {token}`, `POST /api/auth/logout`, `GET /api/me`, `GET /api/data`, `PUT /api/list {items}`, `PUT /api/products/:barcode` (with `share: true` also updates the shared database), `DELETE /api/products`.
+API: `GET /api/shared/:barcode` (public), `POST /api/shared/:barcode` (add; update needs sign-in), `POST /api/auth/request {email}`, `POST /api/auth/verify {token}`, `POST /api/auth/logout`, `GET /api/me`, `GET /api/data`, `PUT /api/list {items}`, `PUT /api/products/:barcode`, `DELETE /api/products`.
 
 ## How it's built
 

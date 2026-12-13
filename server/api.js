@@ -181,6 +181,27 @@ export async function handleApi(req, res, path) {
       return send(res, 200, { product: rows[0] });
     }
 
+    // Add to the shared database. Anyone can add a barcode that isn't there yet;
+    // changing an existing entry needs a signed-in user (that's how Fix works).
+    if (sm && req.method === 'POST') {
+      const user = await currentUser(req);
+      const key = user ? 'share:u' + user.id : 'share:ip' + clientIp(req);
+      if (limited(key, user ? 60 : 20, 60 * 60 * 1000)) return send(res, 429, { error: 'slow_down' });
+      const p = cleanProduct(sm[1], await readJson(req));
+      if (user) {
+        await q(`insert into shared_products (code, name, brand, text, created_by, updated_by) values ($1, $2, $3, $4, $5, $5)
+                 on conflict (code) do update set
+                   name = coalesce(nullif(excluded.name, ''), shared_products.name),
+                   brand = coalesce(nullif(excluded.brand, ''), shared_products.brand),
+                   text = excluded.text, updated_by = excluded.updated_by, updated_at = now(),
+                   edits = shared_products.edits + 1`, [p.code, p.name, p.brand, p.text, user.id]);
+        return send(res, 200, { shared: true });
+      }
+      const r = await q(`insert into shared_products (code, name, brand, text) values ($1, $2, $3, $4)
+                         on conflict (code) do nothing returning code`, [p.code, p.name, p.brand, p.text]);
+      return send(res, 200, { shared: r.rowCount > 0, exists: r.rowCount === 0 });
+    }
+
     // Everything below needs a signed-in user.
     const user = await currentUser(req);
 
@@ -208,19 +229,7 @@ export async function handleApi(req, res, path) {
       const p = cleanProduct(pm[1], body);
       await q(`insert into saved_products (user_id, code, data, updated_at) values ($1, $2, $3, now())
                on conflict (user_id, code) do update set data = excluded.data, updated_at = now()`, [user.id, p.code, JSON.stringify({ ...p, share: !!body.share })]);
-      // Ingredients typed in for a barcode Open Food Facts doesn't have also go to the shared database.
-      let shared = false;
-      if (body.share === true) {
-        if (limited('share:' + user.id, 60, 60 * 60 * 1000)) return send(res, 429, { error: 'slow_down' });
-        await q(`insert into shared_products (code, name, brand, text, created_by, updated_by) values ($1, $2, $3, $4, $5, $5)
-                 on conflict (code) do update set
-                   name = coalesce(nullif(excluded.name, ''), shared_products.name),
-                   brand = coalesce(nullif(excluded.brand, ''), shared_products.brand),
-                   text = excluded.text, updated_by = excluded.updated_by, updated_at = now(),
-                   edits = shared_products.edits + 1`, [p.code, p.name, p.brand, p.text, user.id]);
-        shared = true;
-      }
-      return send(res, 200, { ok: true, shared });
+      return send(res, 200, { ok: true });
     }
     if (path === '/api/products' && req.method === 'DELETE') {
       await q('delete from saved_products where user_id = $1', [user.id]);

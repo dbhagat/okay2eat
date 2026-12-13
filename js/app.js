@@ -279,8 +279,7 @@ async function lookup(code) {
   }
   if (saved) { showProduct(saved, 'Couldn’t reach the database, so this uses the copy saved on ' + new Date(saved.at).toLocaleDateString() + '.'); return; }
   closeSheet($('result'));
-  const shareHint = account ? ' Once you add them, everyone who scans this barcode will see them too.'
-    : accountsOn ? ' Sign in to share them with everyone who scans this barcode.' : '';
+  const shareHint = accountsOn ? ' Once you add them, everyone who scans this barcode will see them too.' : '';
   if (offError) {
     openEnter(code, 'Can’t reach the database', 'Check your connection, or enter the ingredients from the pack. They’ll be remembered for barcode ' + code + '.' + shareHint, null, true);
     return;
@@ -320,7 +319,7 @@ function showProduct(p, notice) {
   // Say clearly when a result didn't come from the barcode database.
   const banner = p.source === 'shared'
     ? 'Not found in the barcode database (Open Food Facts). This result uses Okay2Eat’s own database, from ingredients another user added on ' + day(p.added || p.at) + '.'
-    : p.source === 'you' && p.share ? 'Not found in the barcode database (Open Food Facts). This uses the ingredients you added' + (account ? ', which are shared with everyone who scans this barcode.' : '.') : '';
+    : p.source === 'you' && p.share ? 'Not found in the barcode database (Open Food Facts). This uses the ingredients you added' + (p.sharedOk ? ', which are shared with everyone who scans this barcode.' : '.') : '';
   $('product').innerHTML = thumb(p) + '<div><b>' + esc(p.name || 'Unnamed product') + '</b><small>' +
     esc([p.brand, p.code].filter(Boolean).join(' · ')) + '<br>' + src + (notice ? '<br>' + esc(notice) : '') + '</small></div>';
   $('srcnote').hidden = !banner;
@@ -437,9 +436,12 @@ async function submitEnter() {
     const p = { code: current, name: old.name || $('pname').value.trim().slice(0, 120), brand: old.brand || '', img: old.img || '', text, traces: [], allergens: [], nonVeg: false, foreign: false,
       source: 'you', share: enterShare, at: Date.now(), seen: Date.now() };
     products[current] = p; save(); render();
-    showProduct(p);
-    const shared = await pushProduct(p);
-    toast(shared ? 'Saved and shared with everyone' : enterShare && accountsOn && !account ? 'Saved on this phone. Sign in to share it.' : 'Saved for barcode ' + current);
+    pushProduct(p);
+    const shared = p.share ? await shareProduct(p) : null;
+    showProduct(products[p.code]);
+    toast(shared === 'ok' ? 'Saved and shared with everyone'
+      : shared === 'exists' ? 'Saved on this phone. Sign in to change the shared version.'
+      : p.share && accountsOn ? 'Saved on this phone. It’ll be shared when you’re back online.' : 'Saved for barcode ' + current);
   } else {
     showText(text);
   }
@@ -478,7 +480,7 @@ async function readLabel(file) {
     const canvas = await shrink(file);
     // A barcode in the photo is a bonus: use it if we don't have one yet.
     if (!current) {
-      try { const det = await getDetector(); const f = await det.detect(canvas); const c = f.map(b => digits(b.rawValue)).find(validBarcode); if (c) current = c; } catch (e) { /* no barcode, fine */ }
+      try { const det = await getDetector(); const f = await det.detect(canvas); const c = f.map(b => digits(b.rawValue)).find(validBarcode); if (c) { current = c; enterShare = true; } } catch (e) { /* no barcode, fine */ }
     }
     await loadTesseract();
     bar.style.width = '15%';
@@ -551,11 +553,27 @@ async function pushList() {
     syncNote('Not synced yet. It’ll sync when you’re back online.');
   }
 }
-// Returns true when the product also went into the shared database.
+// Personal copy, for signed-in users (follows them to other phones).
 async function pushProduct(p) {
-  if (!account || p.source !== 'you') return false;
-  try { const r = await api('/api/products/' + p.code, { method: 'PUT', body: p }); return !!(r && r.shared); }
-  catch (e) { if (e.status === 401) signedOutByServer(); return false; }
+  if (!account || p.source !== 'you') return;
+  try { await api('/api/products/' + p.code, { method: 'PUT', body: p }); } catch (e) { if (e.status === 401) signedOutByServer(); }
+}
+// Shared copy, for everyone who scans this barcode. Works signed in or not.
+// Returns 'ok', 'exists' (someone already added it and you're signed out) or null (failed, retried later).
+async function shareProduct(p) {
+  if (!p || p.source !== 'you' || !p.share || !accountsOn) return null;
+  try {
+    const r = await api('/api/shared/' + p.code, { method: 'POST', body: { name: p.name, brand: p.brand, text: p.text } });
+    const out = r.shared ? 'ok' : r.exists ? 'exists' : null;
+    if (out && products[p.code]) { products[p.code].sharedOk = true; save(); }
+    return out;
+  } catch (e) { return null; }
+}
+// Retry anything added while offline (or before sharing existed).
+function shareMissing() {
+  // Entries saved by older versions have no share flag: share those too (Open Food Facts still wins on lookup).
+  Object.values(products).filter(p => p.source === 'you' && p.share !== false && !p.sharedOk)
+    .forEach(p => { p.share = true; shareProduct(p); });
 }
 async function deleteProducts() {
   if (!account) return;
@@ -617,6 +635,7 @@ async function initAccount() {
     } else if (account) {
       signedOutByServer(); // the phone thought it was signed in; the server disagrees
     }
+    shareMissing();
     if (me.user === null && me.mail === false) $('acct-out-sub').textContent = 'Sign-in by email isn’t switched on yet.';
   } catch (e) {
     // Offline, or a host without accounts. Keep working from the phone's copy.
@@ -650,7 +669,7 @@ $('b-logout').onclick = async () => {
   save(); render(); renderAccount();
   toast('Signed out');
 };
-window.addEventListener('online', () => { if (account && localStorage.getItem(DIRTY) === '1') pushList(); });
+window.addEventListener('online', () => { if (account && localStorage.getItem(DIRTY) === '1') pushList(); shareMissing(); });
 
 // ================================================================ wiring
 for (const b of document.querySelectorAll('.tabbar [data-tab]')) b.onclick = () => tab(b.dataset.tab);
@@ -668,7 +687,7 @@ $('b-fix').onclick = () => {
   const share = !!p && (p.source === 'shared' || !!p.share);
   $('result').close();
   openEnter(current, 'Fix the ingredients', 'Edit the text to match the pack. Your version is kept for barcode ' + current + '.' +
-    (share && account ? ' Your fix also updates the shared database for everyone.' : ''), p, share);
+    (share && account ? ' Your fix also updates the shared database for everyone.' : share && accountsOn ? ' Sign in to update the shared version everyone sees.' : ''), p, share);
 };
 $('b-photo').onclick = () => { stopCamera(); openEnter(null, 'Check a label photo', 'Take a clear, close photo of the ingredients panel, in good light.'); $('f-photo').click(); };
 $('b-paste').onclick = () => { stopCamera(); openEnter(null, 'Paste ingredients', ''); setTimeout(() => $('txt').focus(), 250); };
