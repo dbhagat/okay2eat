@@ -9,6 +9,8 @@ You keep a personal block list (allergies, religious or dietary rules). Okay2Eat
 
 If a product isn't in Open Food Facts, take a photo of the ingredients (read on the phone with Tesseract OCR) or type them in. The phone remembers them for that barcode next time.
 
+![Okay2Eat screens](docs/screens-light.png)
+
 There's a one-tap **BAPS / sattvic** preset (no onion, garlic, egg, gelatin, meat, fish, shellfish/oysters, alcohol; dairy allowed) plus presets for top allergens, EU 14, halal, kosher, no beef, vegetarian, vegan and Jain.
 
 ## No AI
