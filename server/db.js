@@ -54,6 +54,19 @@ create table if not exists saved_products (
   updated_at timestamptz not null default now(),
   primary key (user_id, code)
 );
+
+-- Products people added for barcodes Open Food Facts doesn't have. Shared with every user.
+create table if not exists shared_products (
+  code       text primary key,
+  name       text not null default '',
+  brand      text not null default '',
+  text       text not null,
+  created_by bigint references users(id) on delete set null,
+  updated_by bigint references users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  edits      integer not null default 1
+);
 `;
 
 export async function migrate() {

@@ -241,6 +241,18 @@ async function fetchOFF(code) {
   } finally { clearTimeout(to); }
 }
 
+// Okay2Eat's own shared database: products people added for barcodes Open Food Facts doesn't have.
+async function fetchShared(code) {
+  try {
+    const r = await fetch('/api/shared/' + code, { credentials: 'same-origin' });
+    if (!r.ok) return null;
+    const { product: s } = await r.json();
+    if (!s || !s.text) return null;
+    return { code, name: s.name || '', brand: s.brand || '', img: '', text: s.text, traces: [], allergens: [], nonVeg: false, foreign: false,
+      source: 'shared', at: Date.parse(s.updated_at) || Date.now(), added: Date.parse(s.created_at) || Date.now() };
+  } catch (e) { return null; }
+}
+
 async function lookup(code) {
   code = digits(code);
   if (code.length < 8) { toast('Enter the full barcode number'); return; }
@@ -249,22 +261,32 @@ async function lookup(code) {
   showBusy('Looking up ' + code + '…');
   const saved = products[code];
   if (saved && saved.source === 'you') { showProduct(saved); return; }
-  let res;
-  try { res = await fetchOFF(code); }
-  catch (e) {
-    if (saved) { showProduct(saved, 'You’re offline, so this uses the copy saved on ' + new Date(saved.at).toLocaleDateString() + '.'); return; }
-    closeSheet($('result'));
-    openEnter(code, 'Can’t reach the database', 'Check your connection, or enter the ingredients from the pack. They’ll be remembered for barcode ' + code + '.');
-    return;
-  }
+  let res, offError = false;
+  try { res = await fetchOFF(code); } catch (e) { offError = true; res = { found: false }; }
   if (res.found && res.product.text) {
     products[code] = { ...res.product, seen: Date.now() }; save(); render();
     showProduct(products[code]);
-  } else {
-    closeSheet($('result'));
-    const name = res.found && res.product.name ? '“' + res.product.name + '” is in Open Food Facts but has no ingredient list yet.' : 'Barcode ' + code + ' isn’t in Open Food Facts yet.';
-    openEnter(code, 'Not found yet', name + ' Snap the ingredients or type them in. This phone will remember them next time.', res.found ? res.product : null);
+    return;
   }
+  // Open Food Facts has nothing usable: try the products other Okay2Eat users added.
+  const shared = await fetchShared(code);
+  if (shared) {
+    products[code] = { ...shared, name: shared.name || (res.found && res.product.name) || '', brand: shared.brand || (res.found && res.product.brand) || '',
+      img: (res.found && res.product.img) || '', seen: Date.now() };
+    save(); render();
+    showProduct(products[code]);
+    return;
+  }
+  if (saved) { showProduct(saved, 'Couldn’t reach the database, so this uses the copy saved on ' + new Date(saved.at).toLocaleDateString() + '.'); return; }
+  closeSheet($('result'));
+  const shareHint = account ? ' Once you add them, everyone who scans this barcode will see them too.'
+    : accountsOn ? ' Sign in to share them with everyone who scans this barcode.' : '';
+  if (offError) {
+    openEnter(code, 'Can’t reach the database', 'Check your connection, or enter the ingredients from the pack. They’ll be remembered for barcode ' + code + '.' + shareHint, null, true);
+    return;
+  }
+  const name = res.found && res.product.name ? '“' + res.product.name + '” is in Open Food Facts but has no ingredient list yet.' : 'Barcode ' + code + ' isn’t in Open Food Facts yet.';
+  openEnter(code, 'Not found yet', name + ' Snap the ingredients or type them in.' + shareHint, res.found ? res.product : null, true);
 }
 
 // ================================================================ result sheet
@@ -279,7 +301,7 @@ function showBusy(msg) {
   const v = $('verdict'); v.className = 'verdict busy';
   $('v-icon').innerHTML = '<use href="#i-scan"/>';
   $('v-title').textContent = msg; $('v-why').textContent = '';
-  $('care').hidden = true; $('product').innerHTML = ''; $('detail').innerHTML = ''; $('b-fix').hidden = true;
+  $('care').hidden = true; $('srcnote').hidden = true; $('product').innerHTML = ''; $('detail').innerHTML = ''; $('b-fix').hidden = true;
   openSheet($('result'));
 }
 
@@ -291,11 +313,18 @@ function showProduct(p, notice) {
   const { text, r } = check(p);
   if (p.code && products[p.code]) { products[p.code].seen = Date.now(); save(); }
   renderVerdict(r);
-  const src = p.source === 'you'
-    ? 'Ingredients you entered, ' + new Date(p.at).toLocaleDateString()
-    : 'From <a href="' + OFF + '/product/' + encodeURIComponent(p.code) + '" target="_blank" rel="noopener">Open Food Facts</a>';
+  const day = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  const src = p.source === 'off'
+    ? 'From <a href="' + OFF + '/product/' + encodeURIComponent(p.code) + '" target="_blank" rel="noopener">Open Food Facts</a>'
+    : p.source === 'shared' ? 'From the Okay2Eat community database' : 'Ingredients you entered, ' + day(p.at);
+  // Say clearly when a result didn't come from the barcode database.
+  const banner = p.source === 'shared'
+    ? 'Not found in the barcode database (Open Food Facts). This result uses Okay2Eat’s own database, from ingredients another user added on ' + day(p.added || p.at) + '.'
+    : p.source === 'you' && p.share ? 'Not found in the barcode database (Open Food Facts). This uses the ingredients you added' + (account ? ', which are shared with everyone who scans this barcode.' : '.') : '';
   $('product').innerHTML = thumb(p) + '<div><b>' + esc(p.name || 'Unnamed product') + '</b><small>' +
     esc([p.brand, p.code].filter(Boolean).join(' · ')) + '<br>' + src + (notice ? '<br>' + esc(notice) : '') + '</small></div>';
+  $('srcnote').hidden = !banner;
+  $('srcnote-txt').textContent = banner;
   renderDetail(text, r, p.traces);
   $('b-fix').hidden = false;
   current = p.code;
@@ -305,7 +334,7 @@ function showProduct(p, notice) {
 function showText(text) {
   const r = analyse(text, list);
   renderVerdict(r);
-  $('product').innerHTML = '';
+  $('product').innerHTML = ''; $('srcnote').hidden = true;
   renderDetail(text, r, []);
   $('b-fix').hidden = true;
   openSheet($('result'));
@@ -382,29 +411,35 @@ function renderHistory() {
 }
 
 // ================================================================ enter ingredients sheet
-let enterProduct = null;
-function openEnter(code, title, msg, base) {
-  current = code || null; enterProduct = base || null;
+let enterProduct = null, enterShare = false;
+function openEnter(code, title, msg, base, share) {
+  current = code || null; enterProduct = base || null; enterShare = !!share;
   $('enter-title').textContent = title;
   $('enter-msg').textContent = msg;
   $('enter-msg').hidden = !msg;
   $('ocr').hidden = true;
   $('b-sample').hidden = !!code;
   $('txt').value = code && products[code] && products[code].text ? products[code].text : '';
+  // For a barcode nobody has named yet, let people add a name (it's shared along with the ingredients).
+  const known = (products[code] && products[code].name) || (base && base.name) || '';
+  $('pname').value = known;
+  $('pname-wrap').hidden = !code || !!known;
   openSheet($('enter'));
 }
 
-function submitEnter() {
+async function submitEnter() {
   const text = $('txt').value.trim();
   if (!text) { toast('Type or photograph the ingredients first'); return; }
   if (!list.length) { closeSheet($('enter')); toast('Set up your block list first'); tab('list'); return; }
   $('enter').close();
   if (current) {
     const old = products[current] || enterProduct || {};
-    const p = { code: current, name: old.name || '', brand: old.brand || '', img: old.img || '', text, traces: [], allergens: [], nonVeg: false, foreign: false, source: 'you', at: Date.now(), seen: Date.now() };
-    products[current] = p; save(); render(); pushProduct(p);
+    const p = { code: current, name: old.name || $('pname').value.trim().slice(0, 120), brand: old.brand || '', img: old.img || '', text, traces: [], allergens: [], nonVeg: false, foreign: false,
+      source: 'you', share: enterShare, at: Date.now(), seen: Date.now() };
+    products[current] = p; save(); render();
     showProduct(p);
-    toast('Saved for barcode ' + current);
+    const shared = await pushProduct(p);
+    toast(shared ? 'Saved and shared with everyone' : enterShare && accountsOn && !account ? 'Saved on this phone. Sign in to share it.' : 'Saved for barcode ' + current);
   } else {
     showText(text);
   }
@@ -516,9 +551,11 @@ async function pushList() {
     syncNote('Not synced yet. It’ll sync when you’re back online.');
   }
 }
+// Returns true when the product also went into the shared database.
 async function pushProduct(p) {
-  if (!account || p.source !== 'you') return;
-  try { await api('/api/products/' + p.code, { method: 'PUT', body: p }); } catch (e) { if (e.status === 401) signedOutByServer(); }
+  if (!account || p.source !== 'you') return false;
+  try { const r = await api('/api/products/' + p.code, { method: 'PUT', body: p }); return !!(r && r.shared); }
+  catch (e) { if (e.status === 401) signedOutByServer(); return false; }
 }
 async function deleteProducts() {
   if (!account) return;
@@ -628,8 +665,10 @@ $('f-code').onsubmit = e => { e.preventDefault(); stopCamera(); $('code').blur()
 $('b-again').onclick = () => { closeSheet($('result')); $('code').value = ''; tab('scan'); startCamera(); };
 $('b-fix').onclick = () => {
   const p = products[current];
+  const share = !!p && (p.source === 'shared' || !!p.share);
   $('result').close();
-  openEnter(current, 'Fix the ingredients', 'Edit the text to match the pack. Your version is kept for barcode ' + current + '.', p);
+  openEnter(current, 'Fix the ingredients', 'Edit the text to match the pack. Your version is kept for barcode ' + current + '.' +
+    (share && account ? ' Your fix also updates the shared database for everyone.' : ''), p, share);
 };
 $('b-photo').onclick = () => { stopCamera(); openEnter(null, 'Check a label photo', 'Take a clear, close photo of the ingredients panel, in good light.'); $('f-photo').click(); };
 $('b-paste').onclick = () => { stopCamera(); openEnter(null, 'Paste ingredients', ''); setTimeout(() => $('txt').focus(), 250); };

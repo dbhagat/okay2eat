@@ -309,3 +309,6 @@ mark.m { background: var(--mark-care); color: var(--mark-care-ink); }
 }
 .sugg .ic { width: 15px; height: 15px; }
 .verdict:focus, #enter-msg:focus { outline: none; }
+.srcnote { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; padding: 12px 14px; border-radius: var(--r); background: color-mix(in srgb, #3b82f6 12%, var(--surface)); color: var(--ink-2); font-size: 14px; line-height: 1.45; }
+.srcnote .ic { width: 20px; height: 20px; color: #3b82f6; margin-top: 1px; }
+.srcnote p { margin: 0; }

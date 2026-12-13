@@ -172,6 +172,15 @@ export async function handleApi(req, res, path) {
       return send(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie(req, '', 0) });
     }
 
+    // Shared products: anyone can read (no sign-in needed).
+    const sm = path.match(/^\/api\/shared\/(\d{8,14})$/);
+    if (sm && req.method === 'GET') {
+      if (limited('shared:' + clientIp(req), 300, 60 * 60 * 1000)) return send(res, 429, { error: 'slow_down' });
+      const { rows } = await q('select code, name, brand, text, created_at, updated_at, edits from shared_products where code = $1', [sm[1]]);
+      if (!rows[0]) return send(res, 404, { error: 'not_found' });
+      return send(res, 200, { product: rows[0] });
+    }
+
     // Everything below needs a signed-in user.
     const user = await currentUser(req);
 
@@ -195,10 +204,23 @@ export async function handleApi(req, res, path) {
 
     const pm = path.match(/^\/api\/products\/(\d{8,14})$/);
     if (pm && req.method === 'PUT') {
-      const p = cleanProduct(pm[1], await readJson(req));
+      const body = await readJson(req);
+      const p = cleanProduct(pm[1], body);
       await q(`insert into saved_products (user_id, code, data, updated_at) values ($1, $2, $3, now())
-               on conflict (user_id, code) do update set data = excluded.data, updated_at = now()`, [user.id, p.code, JSON.stringify(p)]);
-      return send(res, 200, { ok: true });
+               on conflict (user_id, code) do update set data = excluded.data, updated_at = now()`, [user.id, p.code, JSON.stringify({ ...p, share: !!body.share })]);
+      // Ingredients typed in for a barcode Open Food Facts doesn't have also go to the shared database.
+      let shared = false;
+      if (body.share === true) {
+        if (limited('share:' + user.id, 60, 60 * 60 * 1000)) return send(res, 429, { error: 'slow_down' });
+        await q(`insert into shared_products (code, name, brand, text, created_by, updated_by) values ($1, $2, $3, $4, $5, $5)
+                 on conflict (code) do update set
+                   name = coalesce(nullif(excluded.name, ''), shared_products.name),
+                   brand = coalesce(nullif(excluded.brand, ''), shared_products.brand),
+                   text = excluded.text, updated_by = excluded.updated_by, updated_at = now(),
+                   edits = shared_products.edits + 1`, [p.code, p.name, p.brand, p.text, user.id]);
+        shared = true;
+      }
+      return send(res, 200, { ok: true, shared });
     }
     if (path === '/api/products' && req.method === 'DELETE') {
       await q('delete from saved_products where user_id = $1', [user.id]);
