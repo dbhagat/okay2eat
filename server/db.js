@@ -30,6 +30,9 @@ create table if not exists login_tokens (
   ip         text
 );
 create index if not exists login_tokens_email_created on login_tokens (email, created_at);
+-- 6-digit codes (added Dec 2026): hash of email + code, and wrong guesses so far.
+alter table login_tokens add column if not exists code_hash text;
+alter table login_tokens add column if not exists attempts integer not null default 0;
 
 create table if not exists sessions (
   id_hash      text primary key,

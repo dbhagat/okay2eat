@@ -1,10 +1,13 @@
-// JSON API: magic-link sign-in, 30-day sessions, and each user's block list + saved products.
-import { createHash, randomBytes } from 'node:crypto';
+// JSON API: email sign-in (6-digit code or magic link), 1-year rolling sessions, and each user's block list + saved products.
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { enabled, q } from './db.js';
-import { mailReady, sendLoginLink } from './mailer.js';
+import { mailReady, sendLoginEmail } from './mailer.js';
 import { K } from '../js/rules.js';
 
-const SESSION_DAYS = 30;
+// Sessions last a year and renew whenever the app is opened, so people rarely sign in again.
+const SESSION_DAYS = 365;
+const RENEW_AFTER_DAYS = 7;   // push the expiry forward at most once a week
+const MAX_CODE_TRIES = 5;     // wrong codes allowed per emailed code
 const TOKEN_MINUTES = 15;
 const COOKIE = 'o2e_session';
 const MAX_BODY = 64 * 1024;
@@ -13,6 +16,9 @@ const MAX_PRODUCTS = 2000;
 
 const sha256 = s => createHash('sha256').update(s).digest('hex');
 const newSecret = () => randomBytes(32).toString('base64url');
+const newCode = () => String(randomInt(0, 1000000)).padStart(6, '0');
+const codeHash = (email, code) => sha256(email + ':' + code);
+const sameHash = (a, b) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const EMAIL_RE = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[a-z]{2,}$/i;
 
 // ------------------------------------------------------------------ helpers
@@ -98,15 +104,37 @@ function cleanProduct(code, p) {
 }
 
 // ------------------------------------------------------------------ sessions
-async function currentUser(req) {
+// Looks up the signed-in user. With res, also renews the session (rolling expiry) and its cookie.
+async function currentUser(req, res) {
   const sid = cookies(req)[COOKIE];
   if (!sid) return null;
   const { rows } = await q(
-    `update sessions set last_seen_at = now() where id_hash = $1 and expires_at > now()
-     returning user_id, expires_at`, [sha256(sid)]);
+    `update sessions set last_seen_at = now(),
+       expires_at = case when $2::boolean and expires_at < now() + ($3 || ' days')::interval
+                         then now() + ($4 || ' days')::interval else expires_at end
+     where id_hash = $1 and expires_at > now()
+     returning user_id, expires_at`, [sha256(sid), !!res, String(SESSION_DAYS - RENEW_AFTER_DAYS), String(SESSION_DAYS)]);
   if (!rows[0]) return null;
   const u = await q('select id, email from users where id = $1', [rows[0].user_id]);
-  return u.rows[0] ? { ...u.rows[0], sessionExpires: rows[0].expires_at } : null;
+  if (!u.rows[0]) return null;
+  if (res) {
+    const left = Math.max(0, Math.floor((new Date(rows[0].expires_at) - Date.now()) / 1000));
+    res.setHeader('Set-Cookie', sessionCookie(req, sid, left));
+  }
+  return { ...u.rows[0], sessionExpires: rows[0].expires_at };
+}
+
+async function startSession(req, res, email) {
+  const u = await q(
+    `insert into users (email, last_login_at) values ($1, now())
+     on conflict (email) do update set last_login_at = now() returning id, email`, [email]);
+  const user = u.rows[0];
+  const sid = newSecret();
+  await q(`insert into sessions (id_hash, user_id, expires_at, user_agent) values ($1, $2, now() + ($3 || ' days')::interval, $4)`,
+    [sha256(sid), user.id, String(SESSION_DAYS), str(req.headers['user-agent'], 300)]);
+  const data = await loadData(user.id);
+  return send(res, 200, { user: { email: user.email }, ...data },
+    { 'Set-Cookie': sessionCookie(req, sid, SESSION_DAYS * 24 * 3600) });
 }
 
 async function loadData(userId) {
@@ -123,7 +151,7 @@ export async function handleApi(req, res, path) {
     if (!enabled) return send(res, 503, { error: 'accounts_disabled' });
     if (req.method !== 'GET' && !sameOrigin(req)) return send(res, 403, { error: 'bad_origin' });
 
-    // Ask for a magic link.
+    // Ask for a sign-in email: a 6-digit code plus a link. Also creates the account on first sign-in.
     if (path === '/api/auth/request' && req.method === 'POST') {
       const body = await readJson(req);
       const email = String(body.email || '').trim().toLowerCase();
@@ -134,16 +162,41 @@ export async function handleApi(req, res, path) {
       const recent = await q(`select count(*)::int as n from login_tokens where email = $1 and created_at > now() - interval '1 hour'`, [email]);
       if (recent.rows[0].n >= 5) return send(res, 429, { error: 'slow_down' });
 
-      const token = newSecret();
-      await q(`insert into login_tokens (token_hash, email, expires_at, ip) values ($1, $2, now() + ($3 || ' minutes')::interval, $4)`,
-        [sha256(token), email, String(TOKEN_MINUTES), ip]);
+      const token = newSecret(), code = newCode();
+      await q(`insert into login_tokens (token_hash, email, expires_at, ip, code_hash) values ($1, $2, now() + ($3 || ' minutes')::interval, $4, $5)`,
+        [sha256(token), email, String(TOKEN_MINUTES), ip, codeHash(email, code)]);
+      // The code is for the installed app (on iPhone it doesn't share cookies with Safari, where links open).
       // The link opens the app, which then POSTs the token. Link scanners that only GET won't use it up.
-      try { await sendLoginLink(email, `${appUrl(req)}/?login=${token}`); }
+      try { await sendLoginEmail(email, code, `${appUrl(req)}/?login=${token}`, TOKEN_MINUTES); }
       catch (e) { console.error('Mail error', e.message); return send(res, 502, { error: 'mail_failed' }); }
       return send(res, 200, { ok: true });
     }
 
-    // Exchange a magic-link token for a 30-day session.
+    // Exchange a 6-digit code for a session.
+    if (path === '/api/auth/code' && req.method === 'POST') {
+      const body = await readJson(req);
+      const email = String(body.email || '').trim().toLowerCase();
+      const code = String(body.code || '').replace(/\D/g, '');
+      if (!EMAIL_RE.test(email) || code.length !== 6) return send(res, 400, { error: 'bad_code' });
+      if (limited('code:' + clientIp(req), 30, 60 * 60 * 1000)) return send(res, 429, { error: 'slow_down' });
+      // Only the newest unused code counts, and each code allows a few wrong guesses.
+      const { rows } = await q(
+        `select token_hash, code_hash, attempts from login_tokens
+         where email = $1 and used_at is null and expires_at > now() and code_hash is not null
+         order by created_at desc limit 1`, [email]);
+      const t = rows[0];
+      if (!t) return send(res, 400, { error: 'code_expired' });
+      if (t.attempts >= MAX_CODE_TRIES) return send(res, 400, { error: 'too_many_tries' });
+      if (!sameHash(t.code_hash, codeHash(email, code))) {
+        await q('update login_tokens set attempts = attempts + 1 where token_hash = $1', [t.token_hash]);
+        return send(res, 400, { error: t.attempts + 1 >= MAX_CODE_TRIES ? 'too_many_tries' : 'bad_code' });
+      }
+      const used = await q('update login_tokens set used_at = now() where token_hash = $1 and used_at is null returning email', [t.token_hash]);
+      if (!used.rows[0]) return send(res, 400, { error: 'code_expired' });
+      return startSession(req, res, email);
+    }
+
+    // Exchange a magic-link token for a session.
     if (path === '/api/auth/verify' && req.method === 'POST') {
       const body = await readJson(req);
       const token = String(body.token || '');
@@ -153,17 +206,7 @@ export async function handleApi(req, res, path) {
          where token_hash = $1 and used_at is null and expires_at > now()
          returning email`, [sha256(token)]);
       if (!rows[0]) return send(res, 400, { error: 'bad_link' });
-      const email = rows[0].email;
-      const u = await q(
-        `insert into users (email, last_login_at) values ($1, now())
-         on conflict (email) do update set last_login_at = now() returning id, email`, [email]);
-      const user = u.rows[0];
-      const sid = newSecret();
-      await q(`insert into sessions (id_hash, user_id, expires_at, user_agent) values ($1, $2, now() + interval '${SESSION_DAYS} days', $3)`,
-        [sha256(sid), user.id, str(req.headers['user-agent'], 300)]);
-      const data = await loadData(user.id);
-      return send(res, 200, { user: { email: user.email }, ...data },
-        { 'Set-Cookie': sessionCookie(req, sid, SESSION_DAYS * 24 * 3600) });
+      return startSession(req, res, rows[0].email);
     }
 
     if (path === '/api/auth/logout' && req.method === 'POST') {
@@ -203,7 +246,8 @@ export async function handleApi(req, res, path) {
     }
 
     // Everything below needs a signed-in user.
-    const user = await currentUser(req);
+    // /api/me runs when the app opens, so it renews the session.
+    const user = await currentUser(req, path === '/api/me' ? res : null);
 
     if (path === '/api/me' && req.method === 'GET') {
       if (!user) return send(res, 200, { user: null, mail: mailReady() });

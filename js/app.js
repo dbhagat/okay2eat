@@ -1,4 +1,5 @@
 import { K, PRESETS, WHY, label, reasonFor, catches, analyse, highlight, resolveItem, validBarcode } from './rules.js';
+import { createSetup, dietsIn, coverMap, ALLERGY_KEYS, EMOJI, short } from './setup.js';
 
 // ================================================================ helpers
 const $ = id => document.getElementById(id);
@@ -86,13 +87,28 @@ function render() {
   $('count').textContent = list.length || '';
   $('sub').textContent = list.length
     ? 'Every scan is checked against your ' + plural(list.length, 'blocked item') + '.'
-    : 'Add what you never eat. Start with a preset, it takes one tap.';
-  $('presets').innerHTML = PRESETS.map(p => {
-    const n = p.k.filter(k => !has({ k })).length;
-    return '<button class="preset' + (p.mine ? ' mine' : '') + (n ? '' : ' done') + '" data-p="' + p.id + '"><b>' + esc(p.l) +
-      (p.mine ? '<span class="badge">Recommended</span>' : '') + '</b><small>' + esc(p.d) + '</small><span class="meta">' +
-      (n ? plural(p.k.length, 'item') + ' · ' + n + ' to add' : '✓ All ' + p.k.length + ' added') + icon('chev') + '</span></button>';
+    : 'Nothing on your list yet. Run setup to start.';
+  // Way of eating, allergies and the rest: the same pieces as the setup wizard.
+  const diets = dietsIn(list), cov = coverMap(diets);
+  $('my-diets').innerHTML = diets.length
+    ? diets.map(id => { const p = PRESETS.find(x => x.id === id);
+        return '<button class="w-card on" data-p="' + id + '"><span class="w-emo">' + EMOJI[id] + '</span><span class="w-txt"><b>' + esc(p.l) + '</b><small>' +
+          plural(p.k.length, 'item') + ' · tap to see them all</small></span>' + icon('chev') + '</button>'; }).join('')
+    : '<button class="w-card" id="b-diet-none"><span class="w-emo">🍽️</span><span class="w-txt"><b>None picked</b><small>Saatvik, Jain, Vegan and more</small></span>' + icon('chev') + '</button>';
+  const al = ALLERGY_KEYS.filter(k => has({ k }) && !cov[k]).length;
+  $('al-count').textContent = al ? al + ' on' : '';
+  $('my-allergies').innerHTML = ALLERGY_KEYS.map(k => {
+    const t = '<span class="w-tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>';
+    if (cov[k]) return '<button class="w-al covered" data-info="' + k + '"><span class="w-emo">' + EMOJI[k] + '</span><span class="w-al-t">' + esc(short(k)) + '<small>In ' + esc(cov[k]) + '</small></span>' + t + '</button>';
+    const on = has({ k });
+    return '<button class="w-al' + (on ? ' on' : '') + '" data-al="' + k + '" aria-pressed="' + on + '"><span class="w-emo">' + EMOJI[k] + '</span><span class="w-al-t">' + esc(short(k)) + '</span>' + (on ? t : '') + '</button>';
   }).join('');
+  const extras = list.map((it, i) => [it, i]).filter(([it]) => it.c || (!cov[it.k] && !ALLERGY_KEYS.includes(it.k)));
+  $('my-extras').innerHTML = extras.length
+    ? extras.map(([it, i]) => '<span class="chip' + (it.k ? '' : ' custom') + '">' +
+        (it.k ? '<button class="chip-name" data-info="' + it.k + '">' + (EMOJI[it.k] || '') + ' ' + esc(short(it.k)) + '</button>' : esc(label(it))) +
+        '<button aria-label="Remove ' + esc(label(it)) + '" data-i="' + i + '">' + icon('x') + '</button></span>').join('')
+    : '<p class="note" style="margin:0 2px">Nothing else. Add anything below.</p>';
   // Scan screen status pill
   const pill = $('status-pill');
   pill.classList.toggle('off', !list.length);
@@ -140,7 +156,7 @@ async function getDetector() {
 function scanMsg(m) { $('scan-msg').textContent = m; }
 
 async function startCamera() {
-  if (!list.length) { toast('Set up your block list first'); tab('list'); return; }
+  if (!list.length) { setup.open(); return; }
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     scanMsg('The camera needs a secure (https) page. Type the barcode number below instead.'); return;
   }
@@ -257,7 +273,7 @@ async function fetchShared(code) {
 async function lookup(code) {
   code = digits(code);
   if (code.length < 8) { toast('Enter the full barcode number'); return; }
-  if (!list.length) { toast('Set up your block list first'); tab('list'); return; }
+  if (!list.length) { setup.open(); return; }
   current = code;
   showBusy('Looking up ' + code + '…');
   const saved = products[code];
@@ -521,8 +537,7 @@ async function api(path, opts = {}) {
 }
 
 function renderAccount() {
-  $('account').hidden = !accountsOn && !account;
-  $('acct-out').hidden = !!account; $('acct-in').hidden = !account;
+  $('account').hidden = !account;
   const av = $('b-avatar');
   av.classList.toggle('in', !!account);
   $('avatar-txt').textContent = account ? account.email.charAt(0).toUpperCase() : '';
@@ -603,7 +618,40 @@ async function applyServerData(data, mergeLocal) {
 
 function signedOutByServer() {
   account = null; save(); renderAccount();
-  toast('Your sign-in expired. Sign in again to sync.');
+  showGate(true);
+  gateMsg('login-msg', 'You were signed out. Enter your email to sign in again.');
+}
+
+// ---------------------------------------------------------------- sign-in gate
+// Signing in is required. The gate stays up until the server confirms the session,
+// except when this host has no accounts at all (local development), where the app runs on the phone alone.
+let gateEmail = '';
+function showGate(on) {
+  $('gate').hidden = !on;
+  document.documentElement.classList.toggle('gate-open', on);
+  if (on) { stopCamera(); setup.close(); }
+}
+function gateStep(code) {
+  $('g-email').hidden = code; $('g-code').hidden = !code;
+  if (code) { $('g-email-txt').textContent = gateEmail; $('otp').value = ''; drawOtp(); $('code-msg').hidden = true; setTimeout(() => $('otp').focus(), 50); }
+}
+function gateMsg(id, m) { const el = $(id); el.hidden = !m; el.textContent = m || ''; }
+function drawOtp() {
+  const v = $('otp').value;
+  [...$('otp-boxes').children].forEach((b, i) => { b.textContent = v[i] || ''; b.classList.toggle('on', i === Math.min(v.length, 5) && document.activeElement === $('otp')); });
+}
+
+// After a successful sign-in (code or link).
+async function signedIn(r) {
+  account = { email: r.user.email };
+  await applyServerData(r, true); // keeps anything that was on the phone
+  renderAccount(); showGate(false);
+  afterReady();
+}
+// Decide where to land once we know who this is.
+function afterReady() {
+  if (!list.length) { setup.open(); return; }
+  if (currentTab === 'list') tab('scan');
 }
 
 async function initAccount() {
@@ -614,61 +662,99 @@ async function initAccount() {
     params.delete('login');
     history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params : ''));
   }
-  try {
-    const me = await api('/api/me');
-    accountsOn = true;
-    if (token) {
-      try {
-        const r = await api('/api/auth/verify', { method: 'POST', body: { token } });
-        account = { email: r.user.email };
-        await applyServerData(r, true);
-        toast('Signed in as ' + account.email);
-        tab(list.length ? 'scan' : 'list');
-      } catch (e) {
-        tab('list');
-        $('login-msg').hidden = false;
-        $('login-msg').textContent = 'That sign-in link has expired or was already used. Enter your email to get a new one.';
-      }
-    } else if (me.user) {
-      account = { email: me.user.email };
-      await applyServerData(await api('/api/data'), false);
-      if (list.length && currentTab === 'list') tab('scan');
-    } else if (account) {
-      signedOutByServer(); // the phone thought it was signed in; the server disagrees
+  let me;
+  try { me = await api('/api/me'); }
+  catch (e) {
+    if (e.status === 503 && e.code === 'accounts_disabled') {
+      // No accounts on this host: run on the phone alone.
+      accountsOn = false; account = null; save(); renderAccount(); showGate(false); afterReady(); return;
     }
-    shareMissing();
-    if (me.user === null && me.mail === false) $('acct-out-sub').textContent = 'Sign-in by email isn’t switched on yet.';
-  } catch (e) {
-    // Offline, or a host without accounts. Keep working from the phone's copy.
+    // Offline: a phone that was signed in keeps working from its copy.
     accountsOn = !!account;
-    if (account) syncNote('Offline. Using the copy on this phone.');
+    if (account) { syncNote('Offline. Using the copy on this phone.'); showGate(false); if (!list.length) setup.open(); }
+    else gateMsg('login-msg', 'You’re offline. Connect to the internet to sign in.');
+    return;
   }
-  save(); renderAccount();
+  accountsOn = true;
+  if (me.user === null && me.mail === false && !account) {
+    // Email isn't set up on this server, so nobody could sign in. Don't lock people out.
+    accountsOn = false; showGate(false); afterReady(); return;
+  }
+  if (token) {
+    try { await signedIn(await api('/api/auth/verify', { method: 'POST', body: { token } })); toast('Signed in as ' + account.email); }
+    catch (e) {
+      if (!me.user) { showGate(true); gateMsg('login-msg', 'That sign-in link has expired or was already used. Enter your email to get a new code.'); }
+    }
+    if (account) { shareMissing(); return; }
+  }
+  if (me.user) {
+    account = { email: me.user.email };
+    showGate(false);
+    await applyServerData(await api('/api/data'), false);
+    renderAccount();
+    afterReady();
+  } else {
+    if (account) { account = null; save(); renderAccount(); gateMsg('login-msg', 'You were signed out. Enter your email to sign in again.'); }
+    showGate(true);
+  }
+  shareMissing();
 }
+
+async function requestCode(email) {
+  await api('/api/auth/request', { method: 'POST', body: { email } });
+}
+const reqError = err => err.code === 'bad_email' ? 'That doesn’t look like an email address.'
+  : err.code === 'slow_down' ? 'Too many codes asked for. Wait a few minutes and try again.'
+  : err.code === 'mail_disabled' ? 'Sign-in by email isn’t switched on yet.'
+  : 'Couldn’t send the email. Check your connection and try again.';
 
 $('f-login').onsubmit = async e => {
   e.preventDefault();
-  const email = $('email').value.trim();
-  const m = $('login-msg'); m.hidden = false;
-  $('b-login').disabled = true;
-  try {
-    await api('/api/auth/request', { method: 'POST', body: { email } });
-    m.textContent = 'Check your inbox. We sent a sign-in link to ' + email + '. Open it on this phone within 15 minutes.';
-  } catch (err) {
-    m.textContent = err.code === 'bad_email' ? 'That doesn’t look like an email address.'
-      : err.code === 'slow_down' ? 'Too many links requested. Wait a few minutes and try again.'
-      : err.code === 'mail_disabled' ? 'Sign-in by email isn’t switched on yet.'
-      : 'Couldn’t send the link. Check your connection and try again.';
-  } finally { $('b-login').disabled = false; }
+  const email = $('email').value.trim().toLowerCase();
+  if (!email) return;
+  $('b-login').disabled = true; gateMsg('login-msg', '');
+  try { await requestCode(email); gateEmail = email; gateStep(true); }
+  catch (err) { gateMsg('login-msg', reqError(err)); }
+  finally { $('b-login').disabled = false; }
+};
+$('b-code-back').onclick = () => { gateStep(false); $('email').focus(); };
+$('b-resend').onclick = async () => {
+  $('b-resend').disabled = true;
+  try { await requestCode(gateEmail); gateMsg('code-msg', 'New code sent. Use the newest one.'); $('otp').value = ''; drawOtp(); }
+  catch (err) { gateMsg('code-msg', reqError(err)); }
+  finally { $('b-resend').disabled = false; }
+};
+$('otp').addEventListener('input', () => {
+  $('otp').value = digits($('otp').value).slice(0, 6); drawOtp();
+  if ($('otp').value.length === 6) $('f-otp').requestSubmit();
+});
+$('otp').addEventListener('focus', drawOtp);
+$('otp').addEventListener('blur', drawOtp);
+$('otp-boxes').onclick = () => $('otp').focus();
+$('f-otp').onsubmit = async e => {
+  e.preventDefault();
+  const code = digits($('otp').value);
+  if (code.length !== 6) { gateMsg('code-msg', 'Enter all 6 digits.'); return; }
+  $('b-otp').disabled = true; gateMsg('code-msg', '');
+  try { await signedIn(await api('/api/auth/code', { method: 'POST', body: { email: gateEmail, code } })); }
+  catch (err) {
+    $('otp').value = ''; drawOtp();
+    gateMsg('code-msg', err.code === 'bad_code' ? 'That code isn’t right. Check the email and try again.'
+      : err.code === 'too_many_tries' ? 'Too many wrong tries. Tap “Send a new code”.'
+      : err.code === 'code_expired' ? 'That code has expired. Tap “Send a new code”.'
+      : err.code === 'slow_down' ? 'Too many tries. Wait a few minutes.'
+      : 'Couldn’t sign in. Check your connection and try again.');
+  } finally { $('b-otp').disabled = false; }
 };
 $('b-logout').onclick = async () => {
   try { await api('/api/auth/logout', { method: 'POST', body: {} }); } catch (e) { /* signing out locally anyway */ }
   // Remove this person's data from the phone so the next person starts clean.
   account = null; list = []; products = {}; lastSynced = null; prev = null;
   localStorage.removeItem(DIRTY);
-  $('b-undo').hidden = true; $('email').value = ''; $('login-msg').hidden = true;
+  $('b-undo').hidden = true; $('email').value = ''; gateMsg('login-msg', '');
   save(); render(); renderAccount();
-  toast('Signed out');
+  gateStep(false); showGate(accountsOn);
+  if (!accountsOn) setup.open();
 };
 window.addEventListener('online', () => { if (account && localStorage.getItem(DIRTY) === '1') pushList(); shareMissing(); });
 
@@ -701,7 +787,22 @@ $('f-add').onsubmit = e => { e.preventDefault(); addItem($('add').value); $('add
 $('add').oninput = sugg;
 $('sugg').onclick = e => { const b = e.target.closest('button'); if (b) { addItem(K[b.dataset.k].l); $('add').value = ''; sugg(); $('add').focus(); } };
 $('chips').onclick = e => { const b = e.target.closest('button[data-i]'); if (!b) return; snapshot(); const it = list.splice(+b.dataset.i, 1)[0]; save(); render(); toast('Removed ' + label(it)); };
-$('presets').onclick = e => { const b = e.target.closest('button'); if (b) openPreset(b.dataset.p); };
+$('my-diets').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.p) openPreset(b.dataset.p); else setup.open('diet'); };
+$('b-diet-change').onclick = () => setup.open('diet');
+$('b-rerun').onclick = () => setup.open('diet');
+$('my-allergies').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.info) { openItem(b.dataset.info); return; }
+  const k = b.dataset.al; snapshot();
+  if (has({ k })) { list = list.filter(x => x.k !== k); toast('Removed ' + K[k].l); } else { list.push({ k }); buzz(10); toast('Added ' + K[k].l); }
+  save(); render();
+};
+$('my-extras').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.info) { openItem(b.dataset.info); return; }
+  if (b.dataset.i == null) return;
+  snapshot(); const it = list.splice(+b.dataset.i, 1)[0]; save(); render(); toast('Removed ' + label(it));
+};
 $('chips').addEventListener('click', e => { const b = e.target.closest('[data-info]'); if (b) openItem(b.dataset.info); });
 
 // ================================================================ preset / item explanations
@@ -783,8 +884,18 @@ $('b-clear').onclick = () => { if (!list.length) return; snapshot(); list = []; 
 $('hist').onclick = e => { const b = e.target.closest('[data-code]'); if (b && products[b.dataset.code]) showProduct(products[b.dataset.code]); };
 $('b-forget').onclick = () => { products = {}; save(); render(); renderHistory(); deleteProducts(); toast('History cleared'); };
 
+const setup = createSetup({
+  getList: () => list,
+  setList: l => { snapshot(); list = l; save(); render(); },
+  savedTo: () => account ? 'Saved to your account' : 'Saved on this phone',
+  onDone: () => { tab('scan'); if (list.length) toast('Your list is ready'); },
+});
+
 load(); render(); renderAccount();
-tab(list.length ? 'scan' : 'list');
+tab('scan');
+// Signed-in phones open straight away from their copy; everyone else sees the sign-in screen first.
+showGate(!account);
+if (account && !list.length) setup.open();
 initAccount();
 
 // Deep links like ?code=3017620422003 (handy for testing on a laptop).

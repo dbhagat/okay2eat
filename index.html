@@ -35,6 +35,7 @@
     <symbol id="i-flash" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
     <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
     <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
     <symbol id="i-mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></symbol>
@@ -117,31 +118,18 @@
 <!-- ======================= MY LIST ======================= -->
 <section class="view" id="v-list" aria-labelledby="t-list" hidden>
   <div class="view-head">
-    <h1>My block list</h1>
+    <h1>My list</h1>
     <p class="sub" id="sub">Add what you never eat.</p>
   </div>
 
-  <!-- Account -->
-  <div class="card account" id="account" hidden>
-    <div id="acct-out">
-      <div class="row-ic"><span class="tile-ic brand"><svg class="ic"><use href="#i-cloud"/></svg></span>
-        <div><b>Keep your list on every phone</b><small id="acct-out-sub">Sign in with your email. No password, we send you a link.</small></div></div>
-      <form class="field" id="f-login">
-        <svg class="ic lead" aria-hidden="true"><use href="#i-mail"/></svg>
-        <label class="sr" for="email">Email address</label>
-        <input type="email" id="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required enterkeyhint="send">
-        <button class="btn sm" id="b-login">Send link</button>
-      </form>
-      <p class="note" id="login-msg" role="status" hidden></p>
-    </div>
-    <div id="acct-in" hidden>
-      <div class="row-ic"><span class="initial" id="acct-initial"></span>
-        <div><b id="acct-email"></b><small id="acct-sync">Synced to your account</small></div>
-        <button class="round" id="b-logout" aria-label="Sign out"><svg class="ic"><use href="#i-logout"/></svg></button></div>
-    </div>
-  </div>
+  <div class="sec-head"><h2>Way of eating</h2><button class="link plain brand-txt" id="b-diet-change">Change</button></div>
+  <div id="my-diets"></div>
 
-  <!-- Add -->
+  <div class="sec-head"><h2>Allergies</h2><span class="count-txt" id="al-count"></span></div>
+  <div class="w-grid mini" id="my-allergies"></div>
+
+  <div class="sec-head"><h2>Also skipping</h2></div>
+  <div class="chips" id="my-extras"></div>
   <form class="field big" id="f-add" autocomplete="off">
     <svg class="ic lead" aria-hidden="true"><use href="#i-search"/></svg>
     <label class="sr" for="add">Add an ingredient to block</label>
@@ -150,14 +138,22 @@
   </form>
   <div class="sugg" id="sugg"></div>
 
-  <div class="sec-head"><h2>Blocked <span class="count" id="count"></span></h2>
-    <div><button class="link" id="b-undo" hidden><svg class="ic"><use href="#i-undo"/></svg>Undo</button><button class="link" id="b-clear">Clear</button></div></div>
-  <div class="chips" id="chips"></div>
-  <div class="empty slim" id="empty"><p>Nothing blocked yet. Pick a preset below to start in one tap.</p></div>
-  <p class="note">Known items also catch their hidden forms. Gelatin catches E441 and collagen; onion catches onion powder, shallots and leeks.</p>
+  <button class="tile wide" id="b-rerun"><span class="tile-ic"><svg class="ic"><use href="#i-undo"/></svg></span><span><b>Run setup again</b><small>Walk through the steps from the top</small></span><svg class="ic chev-end" aria-hidden="true"><use href="#i-chev"/></svg></button>
 
-  <div class="sec-head"><h2>Presets</h2></div>
-  <div class="presets" id="presets"></div>
+  <details class="all-items" id="all-items">
+    <summary><span>Everything on your list <span class="count" id="count"></span></span><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+    <div class="sec-head slim"><span class="note">Tap an item to see what it catches.</span>
+      <div><button class="link" id="b-undo" hidden><svg class="ic"><use href="#i-undo"/></svg>Undo</button><button class="link" id="b-clear">Clear</button></div></div>
+    <div class="chips" id="chips"></div>
+    <div class="empty slim" id="empty"><p>Nothing blocked yet.</p></div>
+  </details>
+
+  <!-- Account -->
+  <div class="card account" id="account" hidden>
+    <div class="row-ic"><span class="initial" id="acct-initial"></span>
+      <div><b id="acct-email"></b><small id="acct-sync">Synced to your account</small></div>
+      <button class="round" id="b-logout" aria-label="Sign out"><svg class="ic"><use href="#i-logout"/></svg></button></div>
+  </div>
 
   <p class="fine" id="privacy"></p>
 </section>
@@ -172,6 +168,49 @@
 </nav>
 
 </div>
+
+<!-- ======================= SIGN IN (required) ======================= -->
+<section class="gate" id="gate" hidden aria-labelledby="g-title">
+  <div class="gate-in" id="g-email">
+    <div class="gate-body">
+      <svg class="gate-logo" aria-hidden="true"><use href="#i-logo"/></svg>
+      <h1 id="g-title">Know what’s okay to eat, in a scan.</h1>
+      <p class="w-lead">Enter your email to sign in. New here? This creates your account. No password.</p>
+      <form class="field big" id="f-login" autocomplete="on">
+        <svg class="ic lead" aria-hidden="true"><use href="#i-mail"/></svg>
+        <label class="sr" for="email">Email address</label>
+        <input type="email" id="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required enterkeyhint="go">
+      </form>
+      <p class="g-msg" id="login-msg" role="status" hidden></p>
+      <ul class="w-sum">
+        <li><span class="w-tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span><div>Your list follows you<small>Same list on every phone and browser</small></div></li>
+        <li><span class="w-tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span><div>Sign in once<small>You stay signed in on this phone</small></div></li>
+      </ul>
+    </div>
+    <div class="w-foot"><button class="btn wide-btn" id="b-login" form="f-login">Continue</button><p class="fine center">We only use your email to sign you in.</p></div>
+  </div>
+
+  <div class="gate-in" id="g-code" hidden>
+    <div class="w-top"><button class="round" id="b-code-back" aria-label="Use a different email"><svg class="ic"><use href="#i-back"/></svg></button></div>
+    <div class="gate-body">
+      <div class="w-badge left"><svg class="ic"><use href="#i-mail"/></svg></div>
+      <h1 id="g-code-title" tabindex="-1">Check your email</h1>
+      <p class="w-lead">We sent a code to <b id="g-email-txt"></b>. It works for 15 minutes.</p>
+      <form id="f-otp" autocomplete="off">
+        <label class="sr" for="otp">6-digit code</label>
+        <div class="otp" id="otp-boxes" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <input id="otp" class="otp-input" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" enterkeyhint="go">
+      </form>
+      <p class="g-msg" id="code-msg" role="status" hidden></p>
+      <p class="w-note">Or tap the link in the email on this phone.</p>
+      <button class="link plain brand-txt" id="b-resend">Send a new code</button>
+    </div>
+    <div class="w-foot"><button class="btn wide-btn" id="b-otp" form="f-otp">Sign in</button></div>
+  </div>
+</section>
+
+<!-- ======================= SETUP WIZARD ======================= -->
+<section class="setup" id="setup" hidden aria-label="Set up your list"></section>
 
 <!-- ======================= RESULT SHEET ======================= -->
 <dialog class="sheet" id="result" aria-labelledby="v-title">

@@ -21,15 +21,15 @@ Everything runs on plain rules: synonym lists, E-numbers and "may contain" parsi
 
 Without an account, the block list and saved products live in the phone's `localStorage`.
 
-With `DATABASE_URL` set, people can sign in with just their email: they get a magic link (valid 15 minutes, works once), and the session cookie lasts 30 days. Their block list and the ingredients they typed in for unknown barcodes are saved in Postgres and synced to every phone they sign in on, with a copy kept on the phone for offline use. Signing out removes their data from that phone. On first sign-in, whatever was already on the phone is merged into the account.
+With `DATABASE_URL` set, signing in is required on first use (email only, no password; the first sign-in creates the account). The email has a 6-digit code to type into the app and a link for the browser; both work once and expire in 15 minutes. The code exists because an app added to the iPhone Home Screen doesn't share cookies with Safari, where email links open. The session cookie lasts a year and renews whenever the app is opened. After sign-in, anyone with an empty list goes through a short setup: way of eating, allergies, other names labels use, anything else, then a summary (`js/setup.js`). It writes the same block list as before. Their block list and the ingredients they typed in for unknown barcodes are saved in Postgres and synced to every phone they sign in on, with a copy kept on the phone for offline use. Signing out removes their data from that phone. On first sign-in, whatever was already on the phone is merged into the account.
 
-Security notes: tokens and session ids are stored only as SHA-256 hashes; the cookie is `HttpOnly`, `Secure`, `SameSite=Lax`; write requests must be JSON from the same origin; magic-link requests are limited to 5 per email and 20 per IP per hour. The email link opens the app, which then POSTs the token, so email link scanners that only fetch the page don't use it up.
+Security notes: tokens and session ids are stored only as SHA-256 hashes; the cookie is `HttpOnly`, `Secure`, `SameSite=Lax`; write requests must be JSON from the same origin; sign-in emails are limited to 5 per email and 20 per IP per hour; each code allows 5 wrong tries, and code checks are limited to 30 per IP per hour. The email link opens the app, which then POSTs the token, so email link scanners that only fetch the page don't use it up.
 
 ### Shared product database
 
 When a barcode isn't in Open Food Facts (or has no ingredient list) and someone types or photographs the ingredients, they're saved to their own history **and** to a shared `shared_products` table. The next person to scan that barcode, signed in or not, gets a result from it, with a note saying it wasn't found in the barcode database and came from Okay2Eat's own database. Lookup order: your own saved entry, then Open Food Facts, then the shared database, then "not found". Anyone can add a barcode that isn't there yet (rate-limited per IP). Changing an existing shared entry with Fix needs sign-in; the latest version wins and `edits` counts the changes. Entries added offline are shared the next time the app is online.
 
-API: `GET /api/shared/:barcode` (public), `POST /api/shared/:barcode` (add; update needs sign-in), `POST /api/auth/request {email}`, `POST /api/auth/verify {token}`, `POST /api/auth/logout`, `GET /api/me`, `GET /api/data`, `PUT /api/list {items}`, `PUT /api/products/:barcode`, `DELETE /api/products`.
+API: `GET /api/shared/:barcode` (public), `POST /api/shared/:barcode` (add; update needs sign-in), `POST /api/auth/request {email}`, `POST /api/auth/code {email, code}`, `POST /api/auth/verify {token}`, `POST /api/auth/logout`, `GET /api/me`, `GET /api/data`, `PUT /api/list {items}`, `PUT /api/products/:barcode`, `DELETE /api/products`.
 
 ## How it's built
 
@@ -38,10 +38,11 @@ Plain HTML, CSS and ES modules, no build step.
 | Path | What it is |
 | --- | --- |
 | `index.html`, `css/`, `js/app.js` | The app UI, camera scanner, Open Food Facts lookup, label photo/paste fallback |
+| `js/setup.js` | Setup wizard: way of eating, allergies, other names, extras, summary |
 | `js/rules.js` | Ingredient groups, synonyms, presets and the red/green matcher |
 | `vendor/` | [barcode-detector](https://github.com/Sec-ant/barcode-detector) polyfill + ZXing WebAssembly (MIT), used where the browser has no native `BarcodeDetector` (iPhone Safari, desktop Firefox/Safari) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Installable PWA, works offline for saved products |
-| `server/` | Node server for Railway: static files, accounts API (`api.js`), Postgres schema (`db.js`, created automatically on start), magic-link email via Resend (`mailer.js`) |
+| `server/` | Node server for Railway: static files, accounts API (`api.js`), Postgres schema (`db.js`, created automatically on start), sign-in email (code + link) via Resend (`mailer.js`) |
 | `tests/` | Matcher tests (`npm test`) |
 
 ## Run locally
@@ -51,7 +52,7 @@ npm install
 npm test     # matcher tests
 npm start    # http://localhost:8080, accounts off
 
-# with accounts, printing sign-in links to the console instead of emailing:
+# with accounts, printing sign-in codes and links to the console instead of emailing:
 DATABASE_URL=postgres://localhost/okay2eat MAIL_DEV_LOG=1 npm start
 ```
 

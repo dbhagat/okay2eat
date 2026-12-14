@@ -341,3 +341,140 @@ mark.m { background: var(--mark-care); color: var(--mark-care-ink); }
 /* Keep each blocked item on one line; the row wraps instead of the text. */
 .chip { flex: none; max-width: 100%; white-space: nowrap; }
 .chip-name { white-space: nowrap; color: var(--ink); padding: 6px 0; }
+
+/* ------------------------------------------------ sign-in gate + setup wizard (full screen) */
+.gate, .setup { position: fixed; inset: 0; z-index: 40; background: var(--bg); overflow: hidden; }
+html.gate-open body, html.setup-open body { overflow: hidden; }
+.gate { z-index: 45; }
+.gate-in, .w-in { max-width: 560px; height: 100%; margin: 0 auto; display: flex; flex-direction: column;
+  padding: env(safe-area-inset-top) 0 0; }
+.gate-body, .w-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 18px 20px 24px; -webkit-overflow-scrolling: touch; }
+.gate-body { padding-top: 8vh; }
+#g-code .gate-body { padding-top: 10px; }
+.gate-logo { width: 68px; height: 68px; margin-bottom: 24px; }
+.gate h1, .w-body h1 { font: 800 30px/1.12 var(--font-display); letter-spacing: -.025em; margin: 0; outline: none; }
+.gate h1 { font-size: 33px; }
+.w-lead { color: var(--mute); font-size: 15.5px; margin: 10px 0 16px; }
+.w-lead b { color: var(--ink); }
+.w-note { color: var(--mute); font-size: 14px; margin: 12px 2px; }
+.g-msg { color: var(--no-2); font-size: 14.5px; font-weight: 600; margin: 12px 2px 0; }
+.w-foot { flex: none; padding: 12px 20px calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--bg); }
+.wide-btn { width: 100%; background: var(--brand) !important; color: var(--brand-ink) !important; }
+.fine.center { text-align: center; margin: 10px 0 0; }
+.link.plain { text-decoration: none; color: var(--mute); }
+.brand-txt { color: var(--care) !important; padding-left: 2px; }
+.w-top { display: flex; align-items: center; gap: 14px; padding: 10px 20px 0; min-height: 54px; flex: none; }
+.w-prog { flex: 1; display: flex; gap: 6px; }
+.w-prog i { flex: 1; height: 5px; border-radius: 3px; background: var(--surface-2); }
+.w-prog i.on { background: var(--brand); }
+.w-kick { display: flex; align-items: center; gap: 8px; color: var(--care); font-weight: 700; font-size: 14.5px; margin: 4px 0 10px; }
+.w-kick .ic { width: 18px; height: 18px; }
+.w-gh { color: var(--mute); font: 750 12.5px var(--font); letter-spacing: .09em; text-transform: uppercase; margin: 20px 2px 8px; }
+.w-emo { font-size: 22px; line-height: 1; flex: none; width: 28px; text-align: center; }
+
+/* way-of-eating cards */
+.w-card { width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; background: var(--surface); border: 1.5px solid var(--line);
+  border-radius: var(--r); padding: 12px 14px; margin-bottom: 8px; cursor: pointer; box-shadow: var(--shadow); transition: transform 120ms var(--ease-out); }
+.w-card .w-emo { width: 42px; height: 42px; border-radius: 12px; background: var(--surface-2); display: grid; place-items: center; font-size: 21px; }
+.w-card .w-txt { flex: 1; }
+.w-card b { display: block; font-size: 16px; }
+.w-card small { display: block; color: var(--mute); font-size: 13.5px; line-height: 1.35; margin-top: 1px; }
+.w-card > .ic { color: var(--mute); width: 18px; height: 18px; }
+.w-radio { width: 24px; height: 24px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--mute) 60%, transparent); flex: none; display: grid; place-items: center; }
+.w-card.on { border-color: var(--brand); background: var(--brand-soft); }
+.w-card.on .w-radio { border: 0; background: var(--brand); }
+.w-card.on .w-radio .w-tick { background: none; }
+.w-card.on .w-radio .w-tick svg { stroke: var(--brand-ink); }
+.w-card:active, .w-al:active, .w-chip:active, .w-quick:active { transform: scale(.97); }
+
+/* ticks */
+.w-tick { width: 22px; height: 22px; border-radius: 50%; background: var(--ok); display: grid; place-items: center; flex: none; }
+.w-tick svg { width: 13px; height: 13px; fill: none; stroke: #fff; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* allergy grid */
+.w-quicks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.w-quick { text-align: left; background: var(--surface); border: 1.5px solid var(--line); border-radius: 14px; padding: 10px 12px; cursor: pointer; }
+.w-quick b { display: block; font-size: 14.5px; }
+.w-quick small { color: var(--mute); font-size: 12.5px; }
+.w-quick.on { border-color: var(--brand); background: var(--brand-soft); }
+.w-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.w-grid.mini { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.w-al { position: relative; display: flex; align-items: center; gap: 10px; text-align: left; background: var(--surface); border: 1.5px solid var(--line);
+  border-radius: 16px; padding: 10px 12px; min-height: 58px; font-weight: 650; font-size: 15.5px; cursor: pointer; box-shadow: var(--shadow); transition: transform 120ms var(--ease-out); }
+.w-al-t { flex: 1; line-height: 1.15; }
+.w-al-t small { display: block; font-size: 11.5px; font-weight: 500; color: var(--mute); margin-top: 2px; }
+.w-al .w-tick { position: absolute; top: 6px; right: 6px; width: 19px; height: 19px; background: var(--brand-ink); }
+.w-al .w-tick svg { width: 11px; height: 11px; stroke: var(--brand); }
+.w-al.on { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+.w-al.covered { opacity: .6; box-shadow: none; }
+.w-al.covered .w-tick { background: var(--surface-2); }
+.w-al.covered .w-tick svg { stroke: var(--mute); }
+.w-al:disabled { cursor: default; }
+.w-grid.mini .w-al { min-height: 52px; font-size: 13.5px; padding: 8px; gap: 6px; }
+.w-grid.mini .w-emo { font-size: 18px; width: 20px; }
+.w-grid.mini .w-al .w-tick { top: 4px; right: 4px; width: 16px; height: 16px; }
+.w-grid.mini .w-al .w-tick svg { width: 9px; height: 9px; }
+
+/* other names */
+.w-center { text-align: center; }
+.w-badge { width: 84px; height: 84px; border-radius: 50%; background: var(--brand-soft); border: 2px solid color-mix(in srgb, var(--brand) 40%, transparent);
+  display: grid; place-items: center; font-size: 40px; margin: 10px auto 18px; }
+.w-badge.left { margin: 10px 0 18px; color: var(--care); }
+.w-badge .ic { width: 36px; height: 36px; }
+.w-names { list-style: none; margin: 0; padding: 0; }
+.w-names li { display: flex; align-items: baseline; gap: 12px; background: var(--surface); border-radius: 14px; padding: 13px 14px; margin-bottom: 8px; box-shadow: var(--shadow); }
+.w-names b { font-size: 16px; }
+.w-names span { margin-left: auto; color: var(--mute); font-size: 13.5px; text-align: right; }
+.w-plus { color: var(--care); font-weight: 650; text-align: center; font-size: 14.5px; margin: 16px 0 0; line-height: 1.5; }
+
+/* anything else */
+.w-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.w-chips.own { margin-top: 14px; }
+.w-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--surface); border: 1.5px solid var(--line); border-radius: 999px;
+  padding: 8px 14px; font-weight: 600; font-size: 14.5px; cursor: pointer; min-height: 40px; }
+.w-chip.on { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+.w-chip.covered { background: var(--surface-2); color: var(--mute); border-color: transparent; padding-left: 9px; }
+.w-chip.covered .w-tick { width: 18px; height: 18px; background: none; }
+.w-chip.covered .w-tick svg { stroke: var(--mute); }
+.w-chip button { border: 0; background: none; color: inherit; opacity: .65; padding: 0 0 0 4px; cursor: pointer; font-size: 13px; }
+.w-sugg { margin-top: 8px; border-radius: 14px; overflow: hidden; background: var(--surface); box-shadow: var(--shadow); }
+.w-sugg:empty { display: none; }
+.w-sugg button { display: flex; width: 100%; align-items: baseline; gap: 8px; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: none; padding: 12px 14px; font-size: 15px; cursor: pointer; }
+.w-sugg button:last-child { border: 0; }
+.w-sugg small { color: var(--mute); font-size: 13px; }
+
+/* summary + gate benefits */
+.w-ring { width: 112px; height: 112px; border-radius: 50%; margin: 14px auto 18px; display: grid; place-items: center; background: var(--brand-soft); border: 3px solid var(--brand); color: var(--care); }
+.w-ring .ic { width: 56px; height: 56px; stroke-width: 1.8; }
+.w-sum { list-style: none; margin: 20px 0 0; padding: 4px 16px; background: var(--surface); border-radius: 20px; box-shadow: var(--shadow); text-align: left; }
+.w-sum li { display: flex; gap: 12px; align-items: flex-start; padding: 13px 0; border-bottom: 1px solid var(--line); font-size: 15.5px; line-height: 1.4; }
+.w-sum li:last-child { border: 0; }
+.w-sum small { display: block; color: var(--mute); font-size: 13.5px; }
+.w-sum li.w-care .w-tick { background: var(--care-bg); }
+.w-sum li.w-care .w-tick svg { stroke: var(--care); }
+
+/* 6-digit code */
+#f-otp { position: relative; margin-top: 18px; }
+.otp { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.otp span { height: 58px; border-radius: 14px; background: var(--surface); border: 1.5px solid var(--line); display: grid; place-items: center; font: 750 26px var(--font); box-shadow: var(--shadow); }
+.otp span.on { border-color: var(--brand); }
+.otp-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; font-size: 16px; caret-color: transparent; }
+
+/* my list */
+.count-txt { color: var(--mute); font-weight: 600; font-size: 14.5px; }
+#my-diets .w-card { margin-bottom: 8px; }
+#f-add { margin-top: 12px; }
+.tile.wide { width: 100%; }
+#b-rerun { margin-top: 22px; }
+#b-rerun > span:nth-child(2) { flex: 1; }
+.chev-end { color: var(--mute); width: 18px; height: 18px; }
+.all-items { margin-top: 14px; background: var(--surface); border-radius: var(--r); border: 1px solid var(--line); padding: 0 14px; box-shadow: var(--shadow); }
+.all-items summary { list-style: none; display: flex; align-items: center; justify-content: space-between; padding: 14px 0; font-weight: 650; cursor: pointer; }
+.all-items summary::-webkit-details-marker { display: none; }
+.all-items summary .ic { width: 18px; height: 18px; color: var(--mute); transition: transform 150ms var(--ease-out); }
+.all-items[open] summary .ic { transform: rotate(90deg); }
+.all-items .chips { padding-bottom: 14px; }
+.sec-head.slim { margin: 0 0 10px; }
+.sec-head.slim .note { margin: 0; font-size: 13.5px; }
+.account { margin-top: 14px; }
+@media (prefers-reduced-motion: reduce) { .all-items summary .ic { transition: none; } }
