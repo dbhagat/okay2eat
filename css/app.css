@@ -181,8 +181,8 @@ textarea:focus { outline: none; border-color: var(--brand); }
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip { display: inline-flex; align-items: center; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 3px 3px 3px 14px; font-weight: 600; font-size: 15px; box-shadow: 0 1px 2px rgba(0, 0, 0, .04); }
-.chip button { width: 34px; height: 34px; border-radius: 50%; border: 0; background: transparent; color: var(--mute); cursor: pointer; display: grid; place-items: center; }
-.chip button .ic { width: 16px; height: 16px; }
+.chip button[data-i] { width: 34px; height: 34px; border-radius: 50%; border: 0; background: transparent; color: var(--mute); cursor: pointer; display: grid; place-items: center; }
+.chip button[data-i] .ic { width: 16px; height: 16px; }
 .chip.custom { border-style: dashed; }
 .sugg { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .sugg:empty { display: none; }
@@ -338,3 +338,6 @@ mark.m { background: var(--mark-care); color: var(--mark-care-ink); }
 .terms { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .terms span { font-size: 13px; padding: 3px 9px; border-radius: 8px; background: var(--mark-red); color: var(--mark-red-ink); }
 .terms.care span { background: var(--mark-care); color: var(--mark-care-ink); }
+/* Keep each blocked item on one line; the row wraps instead of the text. */
+.chip { flex: none; max-width: 100%; white-space: nowrap; }
+.chip-name { white-space: nowrap; color: var(--ink); padding: 6px 0; }
