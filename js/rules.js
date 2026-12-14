@@ -213,3 +213,112 @@ export function validBarcode(code) {
   d.reverse().forEach((n, i) => { sum += n * (i % 2 === 0 ? 3 : 1); });
   return (10 - (sum % 10)) % 10 === check;
 }
+
+// ---------- explanations shown in the app ----------
+// What each item is, in plain words.
+export const WHY = {
+  milk: 'Milk and anything made from it: whey, casein, butter, ghee, cheese, cream.',
+  egg: 'Eggs and egg proteins such as albumin and lysozyme, including in mayonnaise and meringue.',
+  peanut: 'Peanuts (groundnuts) and peanut oil.',
+  treenut: 'Nuts that grow on trees: almonds, cashews, walnuts, pistachios, hazelnuts and more.',
+  wheat: 'Wheat in any form, including atta, maida, semolina and spelt.',
+  gluten: 'A protein in wheat, barley and rye. Oats are often contaminated with it.',
+  soy: 'Soybeans and soy products. Soy lecithin is a common hidden source.',
+  fish: 'Fish and fish products such as fish sauce, anchovies, fish oil and fish gelatin.',
+  shellfish: 'Shellfish and molluscs: shrimp, crab, lobster, oysters, squid. Oyster sauce is common in Asian sauces.',
+  sesame: 'Sesame seeds and oil, including tahini and til.',
+  mustard: 'Mustard seeds, powder and oil, often in sauces and pickles.',
+  celery: 'Celery, celeriac and celery salt, often in stocks and spice mixes.',
+  lupin: 'A legume flour used in some breads and pastries in Europe.',
+  sulphite: 'Preservatives (E220 to E228) used in dried fruit, wine and pickles. They can set off asthma.',
+  gelatin: 'Made by boiling animal skin, bones and connective tissue, usually from pigs or cattle. Found in sweets, marshmallows, yogurt, desserts and capsules. Also listed as E441.',
+  pork: 'Meat and fat from pigs, including lard, bacon and ham. Some additives (gelatin, E471) can come from pigs too.',
+  beef: 'Meat and fat from cattle, including veal, tallow and suet.',
+  meat: 'Meat and poultry, and the stocks, broths and fats made from them.',
+  rennet: 'An enzyme from calves’ stomachs used to make many cheeses. Microbial or vegetarian rennet is fine.',
+  carmine: 'A red colour (E120) made from crushed cochineal insects. Used in sweets, drinks and yogurts.',
+  shellac: 'A glaze (E904) made from a resin that lac insects secrete. Makes sweets and fruit shiny.',
+  cysteine: 'An amino acid (E920) added to bread dough. Often made from duck feathers or hair.',
+  bonechar: 'Bone phosphate (E542), made from animal bones.',
+  honey: 'Honey and other bee products such as beeswax, propolis and royal jelly.',
+  alcohol: 'Alcoholic drinks and anything made or cooked with them, such as wine, rum, beer or mirin.',
+  onion: 'Onion and its family: shallots, leeks, chives, spring onion. Often hidden in “seasoning” or “spices”.',
+  garlic: 'Garlic in any form, often hidden in “seasoning” or “spices”.',
+  asafoetida: 'Hing: a strong-smelling resin from the ferula plant, used in Indian cooking in place of onion and garlic. Often mixed with wheat flour.',
+  roots: 'Vegetables that grow underground: potato, carrot, beetroot, radish, ginger.',
+  mushroom: 'Mushrooms and other fungi, including mycoprotein (Quorn).',
+};
+
+const NONVEG_WHY = 'Comes from an animal’s body, so it isn’t vegetarian.';
+const INSECT_WHY = 'Made from insects, so it isn’t vegetarian.';
+
+// Why each item is on each preset. Falls back to the preset's general reason.
+export const REASONS = {
+  baps: {
+    _: 'BAPS / sattvic food is pure vegetarian.',
+    onion: 'Onion is considered tamasic (dulling) and rajasic (overstimulating), so it is left out of sattvic food and food offered to God.',
+    garlic: 'Garlic is considered tamasic and rajasic, so it is left out of sattvic food and food offered to God.',
+    asafoetida: 'Strictly sattvic kitchens leave out hing along with onion and garlic.',
+    egg: 'Eggs are not vegetarian in the sattvic tradition.',
+    gelatin: 'Made from animal bones and skin, so it isn’t vegetarian.',
+    meat: NONVEG_WHY, pork: NONVEG_WHY, beef: NONVEG_WHY, fish: NONVEG_WHY, shellfish: NONVEG_WHY,
+    rennet: 'Cheese made with animal rennet isn’t vegetarian.',
+    carmine: INSECT_WHY, shellac: INSECT_WHY,
+    cysteine: 'Usually made from feathers or hair.',
+    bonechar: 'Made from animal bones.',
+    alcohol: 'Intoxicants are avoided.',
+  },
+  top9: { _: 'One of the 9 major food allergens that US labels must declare.' },
+  eu14: { _: 'One of the 14 allergens that EU and UK labels must highlight.' },
+  halal: {
+    _: 'Not halal.',
+    pork: 'Pork is haram (forbidden) in Islam.',
+    alcohol: 'Intoxicants are haram.',
+    gelatin: 'Usually from pigs or non-halal cattle unless it is certified halal.',
+    cysteine: 'Can be made from human hair or pig bristles.',
+    carmine: 'Made from insects. Many scholars consider it not halal.',
+  },
+  kosher: {
+    _: 'Not kosher.',
+    pork: 'Pigs are not a kosher animal.',
+    shellfish: 'Only fish with fins and scales are kosher, so shellfish never are.',
+    gelatin: 'Usually from non-kosher animals unless certified.',
+    carmine: 'Made from insects, which are not kosher.',
+    rennet: 'Animal rennet often comes from non-kosher slaughter, so cheese needs certification.',
+  },
+  hindu: {
+    _: 'The cow is sacred in Hinduism.',
+    beef: 'The cow is sacred in Hinduism, so beef and veal are avoided.',
+    gelatin: 'Often made from cattle bones and skin.',
+    bonechar: 'Often made from cattle bones.',
+  },
+  veg: { _: NONVEG_WHY, carmine: INSECT_WHY, shellac: INSECT_WHY, cysteine: 'Usually made from feathers or hair.', rennet: 'Cheese made with animal rennet isn’t vegetarian.' },
+  vegan: {
+    _: NONVEG_WHY, carmine: INSECT_WHY, shellac: INSECT_WHY, cysteine: 'Usually made from feathers or hair.', rennet: 'Comes from calves’ stomachs.',
+    milk: 'An animal product. Vegans avoid all food from animals.',
+    egg: 'An animal product. Vegans avoid all food from animals.',
+    honey: 'Made by bees. Vegans avoid all food from animals.',
+  },
+  jain: {
+    _: NONVEG_WHY, carmine: INSECT_WHY, shellac: INSECT_WHY, cysteine: 'Usually made from feathers or hair.', rennet: 'Comes from calves’ stomachs.',
+    egg: 'Eggs hold life, so Jains avoid them.',
+    honey: 'Collecting honey harms bees.',
+    alcohol: 'Fermentation involves countless micro-organisms, and it is an intoxicant.',
+    roots: 'Pulling up a root kills the whole plant and many tiny organisms in the soil.',
+    onion: 'A root vegetable, and considered tamasic.',
+    garlic: 'A root vegetable, and considered tamasic.',
+    mushroom: 'Fungi grow in damp, dark places full of micro-organisms.',
+  },
+};
+
+export const reasonFor = (presetId, k) => {
+  const r = REASONS[presetId] || {};
+  return r[k] || r._ || '';
+};
+
+/** Label words that will flag an item: definite (red) and possible (Extra care). */
+export function catches(k) {
+  const d = K[k]; if (!d) return { red: [], care: [] };
+  const pretty = t => t.replace(/^e(\d)/, 'E$1');
+  return { red: [...new Set(d.t)].map(pretty), care: [...new Set(d.m || [])].map(pretty) };
+}

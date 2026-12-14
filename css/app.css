@@ -312,3 +312,29 @@ mark.m { background: var(--mark-care); color: var(--mark-care-ink); }
 .srcnote { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; padding: 12px 14px; border-radius: var(--r); background: color-mix(in srgb, #3b82f6 12%, var(--surface)); color: var(--ink-2); font-size: 14px; line-height: 1.45; }
 .srcnote .ic { width: 20px; height: 20px; color: #3b82f6; margin-top: 1px; }
 .srcnote p { margin: 0; }
+
+/* preset / item explanations */
+.preset .meta { display: flex; align-items: center; gap: 2px; }
+.preset .meta .ic { width: 15px; height: 15px; margin-left: auto; color: var(--mute); }
+.chip-name { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline dotted; text-decoration-color: var(--mute); text-underline-offset: 4px; }
+.items { list-style: none; margin: 14px 0 0; padding: 0; background: var(--surface); border-radius: var(--r); border: 1px solid var(--line); overflow: hidden; }
+.item + .item { border-top: 1px solid var(--line); }
+.item summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 14px; cursor: pointer; }
+.item summary::-webkit-details-marker { display: none; }
+.item-txt { flex: 1; }
+.item-txt b { display: block; font-size: 16px; }
+.item-txt small { display: block; color: var(--ink-2); font-size: 14px; line-height: 1.4; margin-top: 3px; }
+.item .chev { width: 18px; height: 18px; color: var(--mute); }
+.item details[open] .chev { transform: rotate(90deg); }
+.toggle { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); border-radius: 999px; padding: 0 12px; min-height: 36px; font-size: 14px; font-weight: 700; cursor: pointer; flex: none; transition: transform 120ms var(--ease-out); }
+.toggle .ic { width: 15px; height: 15px; stroke-width: 2.6; }
+.toggle.on { background: color-mix(in srgb, var(--ok-2) 14%, transparent); color: var(--ok-2); border-color: transparent; }
+.toggle:active { transform: scale(.96); }
+.item-body { padding: 0 14px 16px; }
+.item-body p { margin: 0 0 4px; color: var(--ink-2); font-size: 14.5px; line-height: 1.5; }
+.item-body .cap { margin-top: 12px; color: var(--mute); font-size: 13px; }
+.item-body .cap .r { color: var(--no-2); }
+.item-body .cap .c { color: var(--care); }
+.terms { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.terms span { font-size: 13px; padding: 3px 9px; border-radius: 8px; background: var(--mark-red); color: var(--mark-red-ink); }
+.terms.care span { background: var(--mark-care); color: var(--mark-care-ink); }

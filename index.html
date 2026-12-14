@@ -219,6 +219,25 @@
   </div>
 </dialog>
 
+<!-- ======================= PRESET / ITEM INFO SHEET ======================= -->
+<dialog class="sheet" id="info" aria-labelledby="info-title">
+  <div class="sheet-body">
+    <div class="sheet-head">
+      <span class="grab" aria-hidden="true"></span>
+      <h2 id="info-title"></h2>
+      <button class="round close-plain" data-close aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="sheet-scroll">
+      <p class="sub" id="info-sub" tabindex="-1" autofocus></p>
+      <ul class="items" id="info-items"></ul>
+      <p class="fine">These are general explanations to help you decide. Practices differ between families and communities, so follow your own tradition or doctor.</p>
+    </div>
+    <div class="sheet-actions">
+      <button class="btn grow" id="b-info-main"></button>
+    </div>
+  </div>
+</dialog>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="vendor/barcode-detector/ponyfill.js" defer></script>

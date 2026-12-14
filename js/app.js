@@ -1,4 +1,4 @@
-import { K, PRESETS, label, analyse, highlight, resolveItem, validBarcode } from './rules.js';
+import { K, PRESETS, WHY, label, reasonFor, catches, analyse, highlight, resolveItem, validBarcode } from './rules.js';
 
 // ================================================================ helpers
 const $ = id => document.getElementById(id);
@@ -79,18 +79,19 @@ for (const d of document.querySelectorAll('dialog.sheet')) {
 
 // ================================================================ block list screen
 function render() {
-  $('chips').innerHTML = list.map((it, i) => '<span class="chip' + (it.k ? '' : ' custom') + '">' + esc(label(it)) +
+  $('chips').innerHTML = list.map((it, i) => '<span class="chip' + (it.k ? '' : ' custom') + '">' +
+    (it.k ? '<button class="chip-name" data-info="' + it.k + '">' + esc(label(it)) + '</button>' : esc(label(it))) +
     '<button aria-label="Remove ' + esc(label(it)) + '" data-i="' + i + '">' + icon('x') + '</button></span>').join('');
   $('empty').hidden = list.length > 0;
   $('count').textContent = list.length || '';
   $('sub').textContent = list.length
-    ? 'Every scan is checked against these ' + plural(list.length, 'item') + '.'
+    ? 'Every scan is checked against your ' + plural(list.length, 'blocked item') + '.'
     : 'Add what you never eat. Start with a preset, it takes one tap.';
   $('presets').innerHTML = PRESETS.map(p => {
     const n = p.k.filter(k => !has({ k })).length;
     return '<button class="preset' + (p.mine ? ' mine' : '') + (n ? '' : ' done') + '" data-p="' + p.id + '"><b>' + esc(p.l) +
       (p.mine ? '<span class="badge">Recommended</span>' : '') + '</b><small>' + esc(p.d) + '</small><span class="meta">' +
-      (n ? '+ Add ' + plural(n, 'item') : '✓ All added') + '</span></button>';
+      (n ? plural(p.k.length, 'item') + ' · ' + n + ' to add' : '✓ All ' + p.k.length + ' added') + icon('chev') + '</span></button>';
   }).join('');
   // Scan screen status pill
   const pill = $('status-pill');
@@ -699,12 +700,83 @@ $('b-sample').onclick = () => { $('txt').value = SAMPLE; };
 $('f-add').onsubmit = e => { e.preventDefault(); addItem($('add').value); $('add').value = ''; sugg(); };
 $('add').oninput = sugg;
 $('sugg').onclick = e => { const b = e.target.closest('button'); if (b) { addItem(K[b.dataset.k].l); $('add').value = ''; sugg(); $('add').focus(); } };
-$('chips').onclick = e => { const b = e.target.closest('button'); if (!b) return; snapshot(); const it = list.splice(+b.dataset.i, 1)[0]; save(); render(); toast('Removed ' + label(it)); };
-$('presets').onclick = e => {
-  const b = e.target.closest('button'); if (!b) return;
-  const p = PRESETS.find(x => x.id === b.dataset.p); const add = p.k.filter(k => !has({ k }));
-  if (!add.length) { toast('Already on your list'); return; }
-  snapshot(); add.forEach(k => list.push({ k })); save(); render(); buzz(15); toast('Added ' + plural(add.length, 'item') + ' from ' + p.l);
+$('chips').onclick = e => { const b = e.target.closest('button[data-i]'); if (!b) return; snapshot(); const it = list.splice(+b.dataset.i, 1)[0]; save(); render(); toast('Removed ' + label(it)); };
+$('presets').onclick = e => { const b = e.target.closest('button'); if (b) openPreset(b.dataset.p); };
+$('chips').addEventListener('click', e => { const b = e.target.closest('[data-info]'); if (b) openItem(b.dataset.info); });
+
+// ================================================================ preset / item explanations
+// Tap a preset to see every item in it, why it's there, and which label words it catches.
+let infoPreset = null, infoKeys = [];
+function itemRow(k, presetId, single) {
+  const c = catches(k), on = has({ k });
+  const reason = presetId ? reasonFor(presetId, k) : '';
+  const terms = (arr, cls) => '<div class="terms' + cls + '">' + arr.map(t => '<span>' + esc(t) + '</span>').join('') + '</div>';
+  return '<li class="item"><details' + (single ? ' open' : '') + '><summary>' +
+    '<span class="item-txt">' + (single ? '' : '<b>' + esc(K[k].l) + '</b>') + (reason ? '<small>' + esc(reason) + '</small>' : '') + '</span>' +
+    (single ? '' : '<button class="toggle' + (on ? ' on' : '') + '" data-k="' + k + '" aria-pressed="' + on + '">' + (on ? icon('check') + 'Added' : icon('plus') + 'Add') + '</button>') +
+    icon('chev', 'ic chev') + '</summary><div class="item-body">' +
+    '<p>' + esc(WHY[k] || '') + '</p>' +
+    '<p class="cap">Marked <b class="r">not okay</b> when the label says</p>' + terms(c.red, '') +
+    (c.care.length ? '<p class="cap">Gets an <b class="c">Extra care</b> note when it says</p>' + terms(c.care, ' care') : '') +
+    '</div></details></li>';
+}
+function openPreset(id) {
+  const p = PRESETS.find(x => x.id === id); if (!p) return;
+  infoPreset = p; infoKeys = p.k;
+  $('info-title').textContent = p.l;
+  $('info-sub').textContent = p.d.replace(/\.?$/, '.') + ' Tap an item to see why it’s here and which label words it catches.';
+  $('info-items').innerHTML = p.k.map(k => itemRow(k, p.id, false)).join('');
+  updateInfo();
+  openSheet($('info'));
+}
+function openItem(k) {
+  if (!K[k]) return;
+  infoPreset = null; infoKeys = [k];
+  $('info-title').textContent = K[k].l;
+  $('info-sub').textContent = '';
+  // Show which presets include it, with their reasons.
+  const ps = PRESETS.filter(p => p.k.includes(k) && has({ k }) && p.k.every(x => has({ k: x })));
+  $('info-items').innerHTML = itemRow(k, ps[0] ? ps[0].id : null, true);
+  updateInfo();
+  openSheet($('info'));
+}
+function updateInfo() {
+  for (const b of $('info-items').querySelectorAll('.toggle')) {
+    const on = has({ k: b.dataset.k });
+    b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+    b.innerHTML = on ? icon('check') + 'Added' : icon('plus') + 'Add';
+  }
+  const main = $('b-info-main');
+  if (infoPreset) {
+    const n = infoKeys.filter(k => !has({ k })).length;
+    main.dataset.act = n ? 'addall' : 'done';
+    main.innerHTML = n ? icon('plus') + 'Add ' + (n === infoKeys.length ? 'all ' + plural(n, 'item') : n === 1 ? 'the last item' : 'the other ' + plural(n, 'item')) : icon('check') + 'All added. Done';
+  } else {
+    const on = has({ k: infoKeys[0] });
+    main.dataset.act = on ? 'remove' : 'add';
+    main.innerHTML = on ? icon('x') + 'Remove from my list' : icon('plus') + 'Add to my list';
+  }
+}
+$('info-items').onclick = e => {
+  const b = e.target.closest('.toggle'); if (!b) return;
+  e.preventDefault(); // don't open/close the row
+  const k = b.dataset.k; snapshot();
+  if (has({ k })) { list = list.filter(x => x.k !== k); toast('Removed ' + K[k].l); }
+  else { list.push({ k }); buzz(10); toast('Added ' + K[k].l); }
+  save(); render(); updateInfo();
+};
+$('b-info-main').onclick = () => {
+  const act = $('b-info-main').dataset.act, k = infoKeys[0];
+  if (act === 'done') { closeSheet($('info')); return; }
+  snapshot();
+  if (act === 'addall') {
+    const add = infoKeys.filter(x => !has({ k: x }));
+    add.forEach(x => list.push({ k: x })); buzz(15); toast('Added ' + plural(add.length, 'item') + ' from ' + infoPreset.l);
+    save(); render(); closeSheet($('info')); return;
+  }
+  if (act === 'remove') { list = list.filter(x => x.k !== k); toast('Removed ' + K[k].l); }
+  if (act === 'add') { list.push({ k }); toast('Added ' + K[k].l); }
+  save(); render(); closeSheet($('info'));
 };
 $('b-undo').onclick = () => { if (prev == null) return; list = JSON.parse(prev); prev = null; $('b-undo').hidden = true; save(); render(); toast('Undone'); };
 $('b-clear').onclick = () => { if (!list.length) return; snapshot(); list = []; save(); render(); toast('List cleared. Tap Undo to bring it back.'); };
