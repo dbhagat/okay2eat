@@ -75,6 +75,9 @@ export const K = {
   garlic: { l: 'Garlic',
     t: ['garlic','garlic powder','garlic salt','garlic extract','garlic oil','garlic flakes','dried garlic','dehydrated garlic','ramson','wild garlic'],
     m: ['dehydrated vegetables','vegetable powder','spices','spice','seasoning','natural flavour','natural flavor','flavouring','flavoring'], x: [] },
+  asafoetida: { l: 'Asafoetida (hing)',
+    t: ['asafoetida','asafetida','asafoetida powder','compounded asafoetida','hing','heeng','hingu','ferula','ferula asafoetida','ferula assa-foetida','devil\'s dung'],
+    m: ['spices','spice','mixed spices','spices and condiments','spices & condiments','seasoning','masala'], x: [] },
   roots: { l: 'Root vegetables',
     t: ['potato','potatoes','potato starch','potato flakes','carrot','carrots','beetroot','beet','radish','turnip','sweet potato','yam','cassava','tapioca','ginger','fresh turmeric','onion','garlic'],
     x: ['sugar beet','beet sugar'] },
@@ -83,8 +86,8 @@ export const K = {
 };
 
 export const PRESETS = [
-  { id: 'baps', l: 'BAPS / sattvic', d: 'No onion, garlic, egg, gelatin, meat, fish, shellfish/oysters, alcohol. Dairy OK.',
-    k: ['onion','garlic','egg','gelatin','meat','pork','beef','fish','shellfish','rennet','carmine','shellac','cysteine','bonechar','alcohol'], mine: true },
+  { id: 'baps', l: 'BAPS / sattvic', d: 'No onion, garlic, asafoetida (hing), egg, gelatin, meat, fish, shellfish/oysters, alcohol. Dairy OK.',
+    k: ['onion','garlic','asafoetida','egg','gelatin','meat','pork','beef','fish','shellfish','rennet','carmine','shellac','cysteine','bonechar','alcohol'], mine: true },
   { id: 'top9', l: 'Top allergens', d: 'US top 9', k: ['milk','egg','peanut','treenut','wheat','soy','fish','shellfish','sesame'] },
   { id: 'eu14', l: 'EU 14 allergens', d: 'Adds gluten, celery, mustard, lupin, sulphites',
     k: ['milk','egg','peanut','treenut','gluten','soy','fish','shellfish','sesame','celery','mustard','lupin','sulphite'] },

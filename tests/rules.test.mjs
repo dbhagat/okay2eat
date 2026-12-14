@@ -63,9 +63,9 @@ test('Open Food Facts _underscore_ allergen markup still matches', () => {
 });
 
 test('custom item', () => {
-  const list = [resolveItem('asafoetida')];
-  assert.deepEqual(list, [{ c: 'asafoetida' }]);
-  assert.equal(analyse('Rice, asafoetida, salt', list).ok, false);
+  const list = [resolveItem('kalonji')];
+  assert.deepEqual(list, [{ c: 'kalonji' }]);
+  assert.equal(analyse('Rice, kalonji, salt', list).ok, false);
 });
 
 test('typed synonyms resolve to groups', () => {
@@ -86,4 +86,10 @@ test('highlight marks red and care terms', () => {
   assert.match(h, /<mark>E 441<\/mark>/);
   assert.match(h, /<mark>onion powder<\/mark>/);
   assert.match(h, /<mark class="m">egg<\/mark>/);
+});
+
+test('asafoetida / hing is red under BAPS, but not in a word like "thing"', () => {
+  assert.deepEqual(names(analyse('Gram flour, salt, asafoetida', baps).red), ['asafoetida']);
+  assert.deepEqual(names(analyse('Rice, hing (asafoetida), cumin', baps).red), ['asafoetida']);
+  assert.equal(analyse('Something nothing anything', baps).ok, true);
 });
