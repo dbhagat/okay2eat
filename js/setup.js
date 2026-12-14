@@ -121,6 +121,7 @@ export function createSetup(app) {
 
   function open(at = 'diet') {
     sel = fromList(app.getList());
+    drawn = -1;
     step = Math.max(0, STEPS.indexOf(at));
     root.hidden = false;
     document.documentElement.classList.add('setup-open');
@@ -179,7 +180,8 @@ export function createSetup(app) {
     }).join('');
     return '<h1 id="w-title" tabindex="-1">Any food allergies?</h1><p class="w-lead">Tap all that apply. We catch their other names too, like tahini for sesame.</p>' +
       '<div class="w-quicks">' + quick + '</div>' + allergyGrid(cov) +
-      (Object.keys(cov).some(k => ALLERGY_KEYS.includes(k)) ? '<p class="w-note">Greyed ones are already in your way of eating. Tap one to see why.</p>' : '');
+      (Object.keys(cov).some(k => ALLERGY_KEYS.includes(k)) ? '<p class="w-note">Greyed ones are already in your way of eating. Tap one to see why.</p>' : '') +
+      '<h2 class="w-gh">Not listed? Add your own</h2>' + addBox('e.g. kiwi, coconut, mango', true);
   }
 
   function namesStep() {
@@ -202,12 +204,18 @@ export function createSetup(app) {
       return '<button class="w-chip' + (on ? ' on' : '') + '" data-ex="' + k + '" aria-pressed="' + on + '">' + EMOJI[k] + ' ' + esc(short(k)) + '</button>';
     }).join('');
     const names = [...sel.diets].map(id => preset(id).l);
-    const own = sel.custom.map((c, i) => '<span class="w-chip on">' + esc(c) + '<button data-rm="' + i + '" aria-label="Remove ' + esc(c) + '">✕</button></span>').join('');
     return '<h1 id="w-title" tabindex="-1">Anything else you skip?</h1><p class="w-lead">Single items, on top of what you picked.</p>' +
       '<div class="w-chips">' + chips + '</div>' +
       (names.length ? '<p class="w-note">Ticked ones are already covered by ' + esc(names.join(' and ')) + '. Tap one to see why.</p>' : '') +
-      '<form class="field big" id="w-add" autocomplete="off"><svg class="ic lead" aria-hidden="true"><use href="#i-search"/></svg>' +
-      '<label class="sr" for="w-add-in">Add any other ingredient</label><input type="search" id="w-add-in" placeholder="Something else, e.g. palm oil" enterkeyhint="done">' +
+      addBox('Something else, e.g. palm oil', false);
+  }
+
+  // Type-your-own box. withExtras: also list single items picked here that aren't in the grid above.
+  function addBox(ph, withExtras) {
+    const ex = withExtras ? [...sel.extras].map(k => '<span class="w-chip on">' + EMOJI[k] + ' ' + esc(short(k)) + '<button data-ex="' + k + '" aria-label="Remove ' + esc(short(k)) + '">✕</button></span>') : [];
+    const own = ex.concat(sel.custom.map((c, i) => '<span class="w-chip on">' + esc(c) + '<button data-rm="' + i + '" aria-label="Remove ' + esc(c) + '">✕</button></span>')).join('');
+    return '<form class="field big" id="w-add" autocomplete="off"><svg class="ic lead" aria-hidden="true"><use href="#i-search"/></svg>' +
+      '<label class="sr" for="w-add-in">Add your own</label><input type="search" id="w-add-in" placeholder="' + esc(ph) + '" enterkeyhint="done">' +
       '<button class="round brand" aria-label="Add"><svg class="ic"><use href="#i-plus"/></svg></button></form>' +
       '<div class="w-sugg" id="w-sugg"></div>' +
       (own ? '<div class="w-chips own">' + own + '</div>' : '');
@@ -236,17 +244,20 @@ export function createSetup(app) {
       '</ul>';
   }
 
+  let drawn = -1; // step on screen; redrawing the same step keeps the scroll position
   function draw() {
-    const s = STEPS[step];
+    const s = STEPS[step], same = drawn === step;
+    const top = same ? root.querySelector('#w-body').scrollTop : 0;
+    drawn = step;
     const body = s === 'diet' ? dietStep() : s === 'allergy' ? allergyStep() : s === 'names' ? namesStep() : s === 'extra' ? extraStep() : doneStep();
     const empty = s === 'done' && !toList(sel).length;
     const cta = s === 'done' ? (empty ? 'Go back' : 'Start scanning') : 'Continue';
     root.innerHTML = '<div class="w-in">' + head() + '<div class="w-body" id="w-body">' + body + '</div>' +
       '<div class="w-foot"><button class="btn wide-btn" data-w="' + (empty ? 'back' : 'next') + '">' + cta + '</button>' +
       (s === 'done' && !empty ? '<p class="fine center">A helper, not medical advice. For a severe allergy, always read the pack.</p>' : '') + '</div></div>';
-    root.querySelector('#w-body').scrollTop = 0;
-    const t = root.querySelector('#w-title'); if (t) t.focus({ preventScroll: true });
-    if (s === 'extra') wireAdd();
+    root.querySelector('#w-body').scrollTop = top;
+    if (!same) { const t = root.querySelector('#w-title'); if (t) t.focus({ preventScroll: true }); }
+    if (s === 'extra' || s === 'allergy') wireAdd();
   }
 
   function sugg() {
@@ -268,7 +279,7 @@ export function createSetup(app) {
       else sel.extras.add(it.k);
     } else if (!sel.custom.includes(it.c)) sel.custom.push(it.c);
     draw();
-    const inp = root.querySelector('#w-add-in'); if (inp) inp.focus();
+    const inp = root.querySelector('#w-add-in'); if (inp) inp.focus({ preventScroll: true });
   }
   function wireAdd() {
     const f = root.querySelector('#w-add'), inp = root.querySelector('#w-add-in');
