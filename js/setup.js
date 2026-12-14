@@ -179,9 +179,10 @@ export function createSetup(app) {
       return '<button class="w-quick' + (on ? ' on' : '') + '" data-quick="' + id + '" aria-pressed="' + on + '"><b>' + esc(p.l) + '</b><small>' + (id === 'top9' ? 'US top 9' : 'Adds gluten, celery, mustard…') + '</small></button>';
     }).join('');
     return '<h1 id="w-title" tabindex="-1">Any food allergies?</h1><p class="w-lead">Tap all that apply. We catch their other names too, like tahini for sesame.</p>' +
-      '<div class="w-quicks">' + quick + '</div>' + allergyGrid(cov) +
-      (Object.keys(cov).some(k => ALLERGY_KEYS.includes(k)) ? '<p class="w-note">Greyed ones are already in your way of eating. Tap one to see why.</p>' : '') +
-      '<h2 class="w-gh">Not listed? Add your own</h2>' + addBox('e.g. kiwi, coconut, mango', true);
+      '<div class="w-quicks">' + quick + '</div>' +
+      '<div class="w-own-top">' + addBox('Add your own, e.g. kiwi', true) + '</div>' +
+      allergyGrid(cov) +
+      (Object.keys(cov).some(k => ALLERGY_KEYS.includes(k)) ? '<p class="w-note">Greyed ones are already in your way of eating. Tap one to see why.</p>' : '');
   }
 
   function namesStep() {

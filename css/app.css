@@ -482,3 +482,6 @@ html.gate-open body, html.setup-open body { overflow: hidden; }
 .w-card-wrap .w-card { margin-bottom: 0; }
 .w-why { border: 0; background: none; color: var(--care); font: 600 13.5px var(--font); padding: 6px 4px 2px 70px; cursor: pointer; text-align: left; }
 .w-al.covered { cursor: pointer; }
+.w-own-top { margin-bottom: 12px; }
+.w-own-top .field { margin-top: 0; }
+.w-own-top .w-chips.own { margin-top: 10px; }
