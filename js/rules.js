@@ -91,14 +91,14 @@ export const PRESETS = [
     k: ['milk','egg','peanut','treenut','gluten','soy','fish','shellfish','sesame','celery','mustard','lupin','sulphite'] },
   { id: 'baps', l: 'Saatvik', d: 'No onion, garlic, asafoetida (hing), egg, gelatin, meat, fish, shellfish/oysters, alcohol. Dairy OK.',
     k: ['onion','garlic','asafoetida','egg','gelatin','meat','pork','beef','fish','shellfish','rennet','carmine','shellac','cysteine','bonechar','alcohol'] },
-  { id: 'kosher', l: 'Kosher (basic)', d: 'Pork, shellfish, gelatin, carmine', k: ['pork','shellfish','gelatin','carmine','rennet'] },
-  { id: 'hindu', l: 'No beef', d: 'Beef, veal, tallow, gelatin', k: ['beef','gelatin','bonechar'] },
-  { id: 'veg', l: 'Vegetarian', d: 'Meat, fish, gelatin, rennet, carmine',
-    k: ['meat','pork','beef','fish','shellfish','gelatin','rennet','carmine','shellac','cysteine','bonechar'] },
-  { id: 'vegan', l: 'Vegan', d: 'Vegetarian plus dairy, egg, honey',
-    k: ['meat','pork','beef','fish','shellfish','gelatin','rennet','carmine','shellac','cysteine','bonechar','milk','egg','honey'] },
   { id: 'jain', l: 'Jain', d: 'Vegetarian, no egg, honey, roots, onion, garlic',
     k: ['meat','pork','beef','fish','shellfish','egg','gelatin','rennet','carmine','shellac','cysteine','bonechar','honey','alcohol','onion','garlic','roots','mushroom'] },
+  { id: 'vegan', l: 'Vegan', d: 'Vegetarian plus dairy, egg, honey',
+    k: ['meat','pork','beef','fish','shellfish','gelatin','rennet','carmine','shellac','cysteine','bonechar','milk','egg','honey'] },
+  { id: 'veg', l: 'Vegetarian', d: 'Meat, fish, gelatin, rennet, carmine',
+    k: ['meat','pork','beef','fish','shellfish','gelatin','rennet','carmine','shellac','cysteine','bonechar'] },
+  { id: 'kosher', l: 'Kosher (basic)', d: 'Pork, shellfish, gelatin, carmine', k: ['pork','shellfish','gelatin','carmine','rennet'] },
+  { id: 'hindu', l: 'No beef', d: 'Beef, veal, tallow, gelatin', k: ['beef','gelatin','bonechar'] },
 ];
 
 // Groups that make a product "not vegetarian" in Open Food Facts' own analysis.
