@@ -93,3 +93,24 @@ test('asafoetida / hing is red under Saatvik, but not in a word like "thing"', (
   assert.deepEqual(names(analyse('Rice, hing (asafoetida), cumin', baps).red), ['asafoetida']);
   assert.equal(analyse('Something nothing anything', baps).ok, true);
 });
+
+test('Saatvik: hidden onion family, animal fats, fish and insect colours are red', () => {
+  const red = t => names(analyse(t, baps).red);
+  assert.deepEqual(red('Potatoes, oil, chives, salt'), ['onion']);
+  assert.deepEqual(red('Flour, green onions, salt'), ['onion']);
+  assert.deepEqual(red('Flour, beef dripping, salt'), ['beef', 'meat']);
+  assert.ok(red('Pastry (wheat flour, lard)').includes('meat'));
+  assert.deepEqual(red('Sauce (anchovy paste, vinegar)'), ['fish']);
+  assert.deepEqual(red('Beer (isinglass)').sort(), ['alcohol', 'fish']);
+  assert.deepEqual(red('Sugar, cochineal extract'), ['carmine']);
+  assert.deepEqual(red('Sugar, glazing agent (lac resin)'), ['shellac']);
+  assert.deepEqual(red('Flour, L-cysteine'), ['cysteine']);
+  assert.deepEqual(red('Milk, salt, animal rennet'), ['rennet']);
+});
+
+test('Saatvik: maybe-animal additives and flavourings stay green with Extra care', () => {
+  const r = analyse('Sugar, cocoa butter, stearic acid, vitamin D3, natural flavours, vanilla extract', baps);
+  assert.equal(r.ok, true);
+  const care = names(r.care);
+  for (const k of ['meat', 'onion', 'garlic', 'alcohol']) assert.ok(care.includes(k), k);
+});
