@@ -6,13 +6,13 @@ const baps = PRESETS.find(p => p.id === 'baps').k.map(k => ({ k }));
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const names = r => r.map(x => x.it.k || x.it.c).sort();
 
-test('BAPS preset: clean snack is green', () => {
+test('Saatvik preset: clean snack is green', () => {
   const r = analyse('Potatoes, sunflower oil, salt, milk powder, sugar', baps);
   assert.equal(r.ok, true);
   assert.equal(r.red.length, 0);
 });
 
-test('dairy is allowed under BAPS', () => {
+test('dairy is allowed under Saatvik', () => {
   const r = analyse('Whey powder (milk), butter, cheese (milk, salt, microbial rennet)', baps);
   assert.equal(r.ok, true);
 });
@@ -88,7 +88,7 @@ test('highlight marks red and care terms', () => {
   assert.match(h, /<mark class="m">egg<\/mark>/);
 });
 
-test('asafoetida / hing is red under BAPS, but not in a word like "thing"', () => {
+test('asafoetida / hing is red under Saatvik, but not in a word like "thing"', () => {
   assert.deepEqual(names(analyse('Gram flour, salt, asafoetida', baps).red), ['asafoetida']);
   assert.deepEqual(names(analyse('Rice, hing (asafoetida), cumin', baps).red), ['asafoetida']);
   assert.equal(analyse('Something nothing anything', baps).ok, true);

@@ -86,11 +86,11 @@ export const K = {
 };
 
 export const PRESETS = [
-  { id: 'baps', l: 'BAPS / sattvic', d: 'No onion, garlic, asafoetida (hing), egg, gelatin, meat, fish, shellfish/oysters, alcohol. Dairy OK.',
-    k: ['onion','garlic','asafoetida','egg','gelatin','meat','pork','beef','fish','shellfish','rennet','carmine','shellac','cysteine','bonechar','alcohol'], mine: true },
   { id: 'top9', l: 'Top allergens', d: 'US top 9', k: ['milk','egg','peanut','treenut','wheat','soy','fish','shellfish','sesame'] },
   { id: 'eu14', l: 'EU 14 allergens', d: 'Adds gluten, celery, mustard, lupin, sulphites',
     k: ['milk','egg','peanut','treenut','gluten','soy','fish','shellfish','sesame','celery','mustard','lupin','sulphite'] },
+  { id: 'baps', l: 'Saatvik', d: 'No onion, garlic, asafoetida (hing), egg, gelatin, meat, fish, shellfish/oysters, alcohol. Dairy OK.',
+    k: ['onion','garlic','asafoetida','egg','gelatin','meat','pork','beef','fish','shellfish','rennet','carmine','shellac','cysteine','bonechar','alcohol'], mine: true },
   { id: 'halal', l: 'Halal', d: 'Pork, alcohol, gelatin, L-cysteine', k: ['pork','alcohol','gelatin','cysteine','carmine'] },
   { id: 'kosher', l: 'Kosher (basic)', d: 'Pork, shellfish, gelatin, carmine', k: ['pork','shellfish','gelatin','carmine','rennet'] },
   { id: 'hindu', l: 'No beef', d: 'Beef, veal, tallow, gelatin', k: ['beef','gelatin','bonechar'] },
@@ -255,11 +255,11 @@ const INSECT_WHY = 'Made from insects, so it isn’t vegetarian.';
 // Why each item is on each preset. Falls back to the preset's general reason.
 export const REASONS = {
   baps: {
-    _: 'BAPS / sattvic food is pure vegetarian.',
-    onion: 'Onion is considered tamasic (dulling) and rajasic (overstimulating), so it is left out of sattvic food and food offered to God.',
-    garlic: 'Garlic is considered tamasic and rajasic, so it is left out of sattvic food and food offered to God.',
-    asafoetida: 'Strictly sattvic kitchens leave out hing along with onion and garlic.',
-    egg: 'Eggs are not vegetarian in the sattvic tradition.',
+    _: 'Saatvik food is pure vegetarian.',
+    onion: 'Onion is considered tamasic (dulling) and rajasic (overstimulating), so it is left out of saatvik food and food offered to God.',
+    garlic: 'Garlic is considered tamasic and rajasic, so it is left out of saatvik food and food offered to God.',
+    asafoetida: 'Strictly saatvik kitchens leave out hing along with onion and garlic.',
+    egg: 'Eggs are not vegetarian in the saatvik tradition.',
     gelatin: 'Made from animal bones and skin, so it isn’t vegetarian.',
     meat: NONVEG_WHY, pork: NONVEG_WHY, beef: NONVEG_WHY, fish: NONVEG_WHY, shellfish: NONVEG_WHY,
     rennet: 'Cheese made with animal rennet isn’t vegetarian.',
