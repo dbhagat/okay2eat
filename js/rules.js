@@ -91,7 +91,6 @@ export const PRESETS = [
     k: ['milk','egg','peanut','treenut','gluten','soy','fish','shellfish','sesame','celery','mustard','lupin','sulphite'] },
   { id: 'baps', l: 'Saatvik', d: 'No onion, garlic, asafoetida (hing), egg, gelatin, meat, fish, shellfish/oysters, alcohol. Dairy OK.',
     k: ['onion','garlic','asafoetida','egg','gelatin','meat','pork','beef','fish','shellfish','rennet','carmine','shellac','cysteine','bonechar','alcohol'], mine: true },
-  { id: 'halal', l: 'Halal', d: 'Pork, alcohol, gelatin, L-cysteine', k: ['pork','alcohol','gelatin','cysteine','carmine'] },
   { id: 'kosher', l: 'Kosher (basic)', d: 'Pork, shellfish, gelatin, carmine', k: ['pork','shellfish','gelatin','carmine','rennet'] },
   { id: 'hindu', l: 'No beef', d: 'Beef, veal, tallow, gelatin', k: ['beef','gelatin','bonechar'] },
   { id: 'veg', l: 'Vegetarian', d: 'Meat, fish, gelatin, rennet, carmine',
@@ -270,14 +269,6 @@ export const REASONS = {
   },
   top9: { _: 'One of the 9 major food allergens that US labels must declare.' },
   eu14: { _: 'One of the 14 allergens that EU and UK labels must highlight.' },
-  halal: {
-    _: 'Not halal.',
-    pork: 'Pork is haram (forbidden) in Islam.',
-    alcohol: 'Intoxicants are haram.',
-    gelatin: 'Usually from pigs or non-halal cattle unless it is certified halal.',
-    cysteine: 'Can be made from human hair or pig bristles.',
-    carmine: 'Made from insects. Many scholars consider it not halal.',
-  },
   kosher: {
     _: 'Not kosher.',
     pork: 'Pigs are not a kosher animal.',
