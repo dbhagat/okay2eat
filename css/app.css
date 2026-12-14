@@ -478,3 +478,7 @@ html.gate-open body, html.setup-open body { overflow: hidden; }
 .sec-head.slim .note { margin: 0; font-size: 13.5px; }
 .account { margin-top: 14px; }
 @media (prefers-reduced-motion: reduce) { .all-items summary .ic { transition: none; } }
+.w-card-wrap { margin-bottom: 10px; }
+.w-card-wrap .w-card { margin-bottom: 0; }
+.w-why { border: 0; background: none; color: var(--care); font: 600 13.5px var(--font); padding: 6px 4px 2px 70px; cursor: pointer; text-align: left; }
+.w-al.covered { cursor: pointer; }

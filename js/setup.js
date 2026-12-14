@@ -157,14 +157,15 @@ export function createSetup(app) {
       '<h1 id="w-title" tabindex="-1">Do you follow a way of eating?</h1><p class="w-lead">Optional. Pick any that fit.</p>' +
       DIET_GROUPS.map(g => '<h2 class="w-gh">' + esc(g.l) + '</h2>' + g.ids.map(id => {
         const p = preset(id), on = sel.diets.has(id);
-        return '<button class="w-card' + (on ? ' on' : '') + '" data-diet="' + id + '" aria-pressed="' + on + '"><span class="w-emo">' + EMOJI[id] + '</span>' +
-          '<span class="w-txt"><b>' + esc(p.l) + '</b><small>' + esc(p.d) + '</small></span><span class="w-radio">' + (on ? tick : '') + '</span></button>';
+        return '<div class="w-card-wrap"><button class="w-card' + (on ? ' on' : '') + '" data-diet="' + id + '" aria-pressed="' + on + '"><span class="w-emo">' + EMOJI[id] + '</span>' +
+          '<span class="w-txt"><b>' + esc(p.l) + '</b><small>' + esc(p.d) + '</small></span><span class="w-radio">' + (on ? tick : '') + '</span></button>' +
+          '<button class="w-why" data-why="' + id + '">See the ' + p.k.length + ' items and why ›</button></div>';
       }).join('')).join('');
   }
 
   function allergyGrid(cov) {
     return '<div class="w-grid">' + ALLERGY_KEYS.map(k => {
-      if (cov[k]) return '<button class="w-al covered" disabled><span class="w-emo">' + EMOJI[k] + '</span><span class="w-al-t">' + esc(short(k)) + '<small>In ' + esc(cov[k]) + '</small></span>' + tick + '</button>';
+      if (cov[k]) return '<button class="w-al covered" data-info="' + k + '" aria-label="' + esc(short(k)) + ', covered by ' + esc(cov[k]) + '. See why"><span class="w-emo">' + EMOJI[k] + '</span><span class="w-al-t">' + esc(short(k)) + '<small>In ' + esc(cov[k]) + '</small></span>' + tick + '</button>';
       const on = sel.allergens.has(k);
       return '<button class="w-al' + (on ? ' on' : '') + '" data-al="' + k + '" aria-pressed="' + on + '"><span class="w-emo">' + EMOJI[k] + '</span><span class="w-al-t">' + esc(short(k)) + '</span>' + (on ? tick : '') + '</button>';
     }).join('') + '</div>';
@@ -177,7 +178,8 @@ export function createSetup(app) {
       return '<button class="w-quick' + (on ? ' on' : '') + '" data-quick="' + id + '" aria-pressed="' + on + '"><b>' + esc(p.l) + '</b><small>' + (id === 'top9' ? 'US top 9' : 'Adds gluten, celery, mustard…') + '</small></button>';
     }).join('');
     return '<h1 id="w-title" tabindex="-1">Any food allergies?</h1><p class="w-lead">Tap all that apply. We catch their other names too, like tahini for sesame.</p>' +
-      '<div class="w-quicks">' + quick + '</div>' + allergyGrid(cov);
+      '<div class="w-quicks">' + quick + '</div>' + allergyGrid(cov) +
+      (Object.keys(cov).some(k => ALLERGY_KEYS.includes(k)) ? '<p class="w-note">Greyed ones are already in your way of eating. Tap one to see why.</p>' : '');
   }
 
   function namesStep() {
@@ -195,7 +197,7 @@ export function createSetup(app) {
   function extraStep() {
     const cov = covered();
     const chips = EXTRA_KEYS.map(k => {
-      if (cov[k]) return '<span class="w-chip covered">' + tick + esc(short(k)) + '</span>';
+      if (cov[k]) return '<button class="w-chip covered" data-info="' + k + '">' + tick + esc(short(k)) + '</button>';
       const on = sel.extras.has(k);
       return '<button class="w-chip' + (on ? ' on' : '') + '" data-ex="' + k + '" aria-pressed="' + on + '">' + EMOJI[k] + ' ' + esc(short(k)) + '</button>';
     }).join('');
@@ -203,7 +205,7 @@ export function createSetup(app) {
     const own = sel.custom.map((c, i) => '<span class="w-chip on">' + esc(c) + '<button data-rm="' + i + '" aria-label="Remove ' + esc(c) + '">✕</button></span>').join('');
     return '<h1 id="w-title" tabindex="-1">Anything else you skip?</h1><p class="w-lead">Single items, on top of what you picked.</p>' +
       '<div class="w-chips">' + chips + '</div>' +
-      (names.length ? '<p class="w-note">Ticked ones are already covered by ' + esc(names.join(' and ')) + '.</p>' : '') +
+      (names.length ? '<p class="w-note">Ticked ones are already covered by ' + esc(names.join(' and ')) + '. Tap one to see why.</p>' : '') +
       '<form class="field big" id="w-add" autocomplete="off"><svg class="ic lead" aria-hidden="true"><use href="#i-search"/></svg>' +
       '<label class="sr" for="w-add-in">Add any other ingredient</label><input type="search" id="w-add-in" placeholder="Something else, e.g. palm oil" enterkeyhint="done">' +
       '<button class="round brand" aria-label="Add"><svg class="ic"><use href="#i-plus"/></svg></button></form>' +
@@ -284,6 +286,8 @@ export function createSetup(app) {
       if (STEPS[step] === 'allergy') sel.allergens.clear();
       return go(1);
     }
+    if (d.why) return app.showPreset(d.why);
+    if (d.info) { const by = [...sel.diets].find(id => preset(id).k.includes(d.info)); return app.showItem(d.info, by); }
     if (d.diet) { sel.diets.has(d.diet) ? sel.diets.delete(d.diet) : sel.diets.add(d.diet); return draw(); }
     if (d.al) { sel.allergens.has(d.al) ? sel.allergens.delete(d.al) : sel.allergens.add(d.al); return draw(); }
     if (d.quick) {

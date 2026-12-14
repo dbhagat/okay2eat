@@ -807,21 +807,22 @@ $('chips').addEventListener('click', e => { const b = e.target.closest('[data-in
 
 // ================================================================ preset / item explanations
 // Tap a preset to see every item in it, why it's there, and which label words it catches.
-let infoPreset = null, infoKeys = [];
+let infoPreset = null, infoKeys = [], infoRO = false; // infoRO: just looking (from the setup wizard), no Add/Remove
 function itemRow(k, presetId, single) {
   const c = catches(k), on = has({ k });
   const reason = presetId ? reasonFor(presetId, k) : '';
   const terms = (arr, cls) => '<div class="terms' + cls + '">' + arr.map(t => '<span>' + esc(t) + '</span>').join('') + '</div>';
   return '<li class="item"><details' + (single ? ' open' : '') + '><summary>' +
     '<span class="item-txt">' + (single ? '' : '<b>' + esc(K[k].l) + '</b>') + (reason ? '<small>' + esc(reason) + '</small>' : '') + '</span>' +
-    (single ? '' : '<button class="toggle' + (on ? ' on' : '') + '" data-k="' + k + '" aria-pressed="' + on + '">' + (on ? icon('check') + 'Added' : icon('plus') + 'Add') + '</button>') +
+    (single || infoRO ? '' : '<button class="toggle' + (on ? ' on' : '') + '" data-k="' + k + '" aria-pressed="' + on + '">' + (on ? icon('check') + 'Added' : icon('plus') + 'Add') + '</button>') +
     icon('chev', 'ic chev') + '</summary><div class="item-body">' +
     '<p>' + esc(WHY[k] || '') + '</p>' +
     '<p class="cap">Marked <b class="r">not okay</b> when the label says</p>' + terms(c.red, '') +
     (c.care.length ? '<p class="cap">Gets an <b class="c">Extra care</b> note when it says</p>' + terms(c.care, ' care') : '') +
     '</div></details></li>';
 }
-function openPreset(id) {
+function openPreset(id, ro = false) {
+  infoRO = ro;
   const p = PRESETS.find(x => x.id === id); if (!p) return;
   infoPreset = p; infoKeys = p.k;
   $('info-title').textContent = p.l;
@@ -830,14 +831,15 @@ function openPreset(id) {
   updateInfo();
   openSheet($('info'));
 }
-function openItem(k) {
+function openItem(k, ro = false, via = null) {
+  infoRO = ro;
   if (!K[k]) return;
   infoPreset = null; infoKeys = [k];
   $('info-title').textContent = K[k].l;
   $('info-sub').textContent = '';
   // Show which presets include it, with their reasons.
   const ps = PRESETS.filter(p => p.k.includes(k) && has({ k }) && p.k.every(x => has({ k: x })));
-  $('info-items').innerHTML = itemRow(k, ps[0] ? ps[0].id : null, true);
+  $('info-items').innerHTML = itemRow(k, via || (ps[0] ? ps[0].id : null), true);
   updateInfo();
   openSheet($('info'));
 }
@@ -848,6 +850,7 @@ function updateInfo() {
     b.innerHTML = on ? icon('check') + 'Added' : icon('plus') + 'Add';
   }
   const main = $('b-info-main');
+  if (infoRO) { main.dataset.act = 'done'; main.innerHTML = icon('check') + 'Done'; return; }
   if (infoPreset) {
     const n = infoKeys.filter(k => !has({ k })).length;
     main.dataset.act = n ? 'addall' : 'done';
@@ -888,6 +891,8 @@ const setup = createSetup({
   getList: () => list,
   setList: l => { snapshot(); list = l; save(); render(); },
   savedTo: () => account ? 'Saved to your account' : 'Saved on this phone',
+  showPreset: id => openPreset(id, true),
+  showItem: (k, via) => openItem(k, true, via),
   onDone: () => { tab('scan'); if (list.length) toast('Your list is ready'); },
 });
 
