@@ -32,6 +32,7 @@
     <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></symbol>
     <symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m8 12.5 2.8 2.8L16.5 9.5"/></symbol>
     <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></symbol>
     <symbol id="i-flash" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
@@ -103,15 +104,29 @@
 <section class="view" id="v-history" aria-labelledby="t-history" hidden>
   <div class="view-head">
     <h1>History</h1>
-    <p class="sub" id="hist-sub">Products you've checked, re-checked against your current list.</p>
   </div>
-  <ul class="list" id="hist"></ul>
+  <div id="hist-tools" hidden>
+    <div class="field search">
+      <svg class="ic lead" aria-hidden="true"><use href="#i-search"/></svg>
+      <label class="sr" for="hist-q">Search history</label>
+      <input id="hist-q" type="search" placeholder="Search name, brand or barcode" autocomplete="off" enterkeyhint="search">
+      <button class="round clear" id="hist-clear" aria-label="Clear search" hidden><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="seg" role="tablist" aria-label="Show">
+      <button role="tab" id="seg-all" data-seg="all" aria-selected="true">All</button>
+      <button role="tab" id="seg-saved" data-seg="saved" aria-selected="false">Saved <i id="saved-n" hidden></i></button>
+    </div>
+    <div class="stats" id="hist-stats"></div>
+  </div>
+  <div id="hist"></div>
   <div class="empty" id="hist-empty">
     <span class="empty-ic"><svg class="ic"><use href="#i-history"/></svg></span>
     <b>Nothing scanned yet</b>
     <p>Products you check show up here, so you can look again without scanning.</p>
     <button class="btn" data-go="scan">Scan a product</button>
   </div>
+  <p class="empty slim-c" id="hist-none" hidden></p>
+  <p class="fine" id="hist-foot" hidden>Every product here is re-checked against your current list. Scanning one again shows it instantly from this phone, then refreshes it.</p>
   <button class="btn ghost danger wide" id="b-forget" hidden>Clear history</button>
 </section>
 

@@ -97,10 +97,14 @@ function cleanItems(items) {
 }
 
 const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+const strList = v => Array.isArray(v) ? v.filter(x => typeof x === 'string').slice(0, 40).map(x => x.slice(0, 80)) : [];
+// Saved products: ones you typed in (source 'you') and ones you starred (any source, star: true).
 function cleanProduct(code, p) {
   if (!/^\d{8,14}$/.test(code)) throw httpError(400, 'Bad barcode');
   if (!p || typeof p.text !== 'string' || !p.text.trim()) throw httpError(400, 'Missing ingredients');
-  return { code, name: str(p.name, 200), brand: str(p.brand, 120), img: /^https:\/\//.test(p.img || '') ? str(p.img, 500) : '', text: str(p.text, 8000), source: 'you', at: Number(p.at) || Date.now() };
+  return { code, name: str(p.name, 200), brand: str(p.brand, 120), img: /^https:\/\//.test(p.img || '') ? str(p.img, 500) : '', text: str(p.text, 8000),
+    source: ['off', 'shared'].includes(p.source) ? p.source : 'you', at: Number(p.at) || Date.now(), seen: Number(p.seen) || undefined, star: !!p.star,
+    allergens: strList(p.allergens), traces: strList(p.traces), nonVeg: !!p.nonVeg, foreign: !!p.foreign };
 }
 
 // ------------------------------------------------------------------ sessions

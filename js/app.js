@@ -277,7 +277,13 @@ async function lookup(code) {
   current = code;
   showBusy('Looking up ' + code + '…');
   const saved = products[code];
-  if (saved && saved.source === 'you') { showProduct(saved); return; }
+  // Seen it before: answer straight away from this phone's copy, then refresh from the database quietly.
+  if (saved && saved.text) {
+    saved.instant = (saved.instant || 0) + 1;
+    showProduct(saved, null, true);
+    if (saved.source !== 'you') refresh(code);
+    return;
+  }
   let res, offError = false;
   try { res = await fetchOFF(code); } catch (e) { offError = true; res = { found: false }; }
   if (res.found && res.product.text) {
@@ -305,6 +311,34 @@ async function lookup(code) {
   openEnter(code, 'Not found yet', name + ' Snap the ingredients or type them in.' + shareHint, res.found ? res.product : null, true);
 }
 
+// Background refresh of a product shown from the phone's copy. Keeps your star and counts;
+// if the ingredients changed and the sheet is still showing it, the result updates in place.
+function instantNote(code, text) {
+  const el = $('instant-line');
+  if (el && current === code) el.querySelector('span').textContent = text;
+}
+async function refresh(code) {
+  const old = products[code];
+  let fresh = null;
+  try {
+    const res = await fetchOFF(code);
+    if (res.found && res.product.text) fresh = res.product;
+  } catch (e) { instantNote(code, 'Shown from this phone’s copy. Couldn’t check for changes, so look at the pack if it matters.'); return; }
+  if (!fresh && old.source === 'shared') {
+    const sh = await fetchShared(code);
+    if (sh) fresh = { ...sh, name: sh.name || old.name, brand: sh.brand || old.brand, img: old.img };
+  }
+  if (!fresh || !products[code]) { instantNote(code, 'Shown instantly from this phone’s copy.'); return; }
+  const cur = products[code];
+  const changed = fresh.text !== cur.text || JSON.stringify(fresh.allergens || []) !== JSON.stringify(cur.allergens || []) || JSON.stringify(fresh.traces || []) !== JSON.stringify(cur.traces || []);
+  products[code] = { ...cur, ...fresh, seen: cur.seen, star: cur.star, instant: cur.instant };
+  save();
+  if (cur.star) pushProduct(products[code], true);
+  if (changed && current === code && $('result').open) { showProduct(products[code], 'Updated just now: the ingredients changed since you last scanned this.'); toast('Ingredients updated'); }
+  else instantNote(code, 'Shown instantly from this phone’s copy. Still up to date.');
+  if (currentTab === 'history') renderHistory();
+}
+
 // ================================================================ result sheet
 function check(p) {
   const text = p.text + (p.allergens && p.allergens.length ? '\nAllergens: ' + p.allergens.join(', ') : '');
@@ -325,7 +359,7 @@ function thumb(p) {
   return '<span class="thumb">' + (p.img ? '<img src="' + esc(p.img) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : esc((p.name || '?').trim().charAt(0).toUpperCase())) + '</span>';
 }
 
-function showProduct(p, notice) {
+function showProduct(p, notice, instant) {
   const { text, r } = check(p);
   if (p.code && products[p.code]) { products[p.code].seen = Date.now(); save(); }
   renderVerdict(r);
@@ -337,14 +371,31 @@ function showProduct(p, notice) {
   const banner = p.source === 'shared'
     ? 'Not found in the barcode database (Open Food Facts). This result uses Okay2Eat’s own database, from ingredients another user added on ' + day(p.added || p.at) + '.'
     : p.source === 'you' && p.share ? 'Not found in the barcode database (Open Food Facts). This uses the ingredients you added' + (p.sharedOk ? ', which are shared with everyone who scans this barcode.' : '.') : '';
-  $('product').innerHTML = thumb(p) + '<div><b>' + esc(p.name || 'Unnamed product') + '</b><small>' +
-    esc([p.brand, p.code].filter(Boolean).join(' · ')) + '<br>' + src + (notice ? '<br>' + esc(notice) : '') + '</small></div>';
+  const known = p.code && products[p.code];
+  $('product').innerHTML = thumb(p) + '<div class="grow"><b>' + esc(p.name || 'Unnamed product') + '</b><small>' +
+    esc([p.brand, p.code].filter(Boolean).join(' · ')) + '<br>' + src + (notice ? '<br>' + esc(notice) : '') + '</small></div>' +
+    (known ? starBtn(!!products[p.code].star) : '') +
+    (instant ? '<p class="instant" id="instant-line">' + icon('flash') + '<span>Shown instantly from this phone’s copy. Checking for changes…</span></p>' : '');
   $('srcnote').hidden = !banner;
   $('srcnote-txt').textContent = banner;
   renderDetail(text, r, p.traces);
   $('b-fix').hidden = false;
   current = p.code;
   openSheet($('result'));
+}
+
+function starBtn(on) {
+  return '<button class="star-btn' + (on ? ' on' : '') + '" id="b-star" aria-pressed="' + on + '">' + icon('star') + (on ? 'Saved' : 'Save') + '</button>';
+}
+function toggleStar() {
+  const p = products[current];
+  if (!p) return;
+  p.star = !p.star;
+  save();
+  pushProduct(p, true);
+  $('b-star').outerHTML = starBtn(p.star);
+  toast(p.star ? 'Saved. Find it under History › Saved' : 'Removed from Saved');
+  if (currentTab === 'history') renderHistory();
 }
 
 function showText(text) {
@@ -410,20 +461,81 @@ function renderDetail(text, r, traces) {
 }
 
 // ================================================================ history screen
+let histSeg = 'all', histQ = '';
+const startOfDay = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+// "Today", "Yesterday", a weekday within the last week, else "8 Dec" (with the year if it isn't this year).
+function dayLabel(t) {
+  const days = Math.round((startOfDay(Date.now()) - startOfDay(t)) / 864e5);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  const d = new Date(t);
+  if (days < 7) return d.toLocaleDateString(undefined, { weekday: 'long' });
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
+}
+const timeOf = t => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+// Wraps the first match of q in <mark>, escaping everything.
+function markMatch(text, q) {
+  const i = q ? text.toLowerCase().indexOf(q) : -1;
+  if (i < 0) return esc(text);
+  return esc(text.slice(0, i)) + '<mark>' + esc(text.slice(i, i + q.length)) + '</mark>' + esc(text.slice(i + q.length));
+}
+function histRow(p, sub) {
+  const { r } = check(p);
+  const state = !list.length ? '' : r.ok ? 'ok' : 'no';
+  const pill = !state ? '' : r.ok
+    ? '<span class="pill ok">' + icon('check') + 'Okay' + (r.care.length ? '<span class="cd" title="Extra care"></span>' : '') + '</span>'
+    : '<span class="pill no">' + icon('x') + 'Not okay</span>';
+  const name = p.name || 'Barcode ' + p.code;
+  return '<li><button class="hist-row" data-code="' + esc(p.code) + '">' +
+    '<span class="thumb-wrap ' + state + '">' + thumb(p) + (state ? '<span class="sdot">' + icon(r.ok ? 'check' : 'x') + '</span>' : '') + '</span>' +
+    '<span class="txt"><b><span class="nm">' + markMatch(name, histQ) + '</span>' + (p.star ? icon('star', 'ic star') : '') + '</b>' +
+    '<small>' + sub + '</small>' + (pill ? '<span class="pl">' + pill + '</span>' : '') + '</span>' + icon('chev', 'ic chev') + '</button></li>';
+}
 function renderHistory() {
-  const items = Object.values(products).filter(p => p && p.code && p.text).sort((a, b) => (b.seen || b.at || 0) - (a.seen || a.at || 0));
-  $('hist-empty').hidden = items.length > 0;
-  $('b-forget').hidden = !items.length;
-  $('hist-sub').textContent = items.length ? plural(items.length, 'product') + ', re-checked against your current list.' : 'Products you’ve checked appear here.';
-  $('hist').innerHTML = items.map(p => {
-    const { r } = check(p);
-    const pill = !list.length ? '' : r.ok
-      ? '<span class="pill ok">' + icon('check') + 'Okay' + (r.care.length ? '<span class="cd" title="Extra care"></span>' : '') + '</span>'
-      : '<span class="pill no">' + icon('x') + 'Not okay</span>';
-    const when = new Date(p.seen || p.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-    return '<li><button class="hist-row" data-code="' + esc(p.code) + '">' + thumb(p) + '<span class="txt"><b>' + esc(p.name || 'Barcode ' + p.code) +
-      '</b><small>' + esc([p.brand, when].filter(Boolean).join(' · ')) + '</small></span>' + pill + '</button></li>';
-  }).join('');
+  const when = p => p.seen || p.at || 0;
+  const all = Object.values(products).filter(p => p && p.code && p.text).sort((a, b) => when(b) - when(a));
+  const starred = all.filter(p => p.star);
+  $('hist-empty').hidden = all.length > 0;
+  $('hist-tools').hidden = !all.length;
+  $('b-forget').hidden = !all.length;
+  $('hist-foot').hidden = !all.length;
+  $('saved-n').hidden = !starred.length;
+  $('saved-n').textContent = starred.length;
+  for (const b of document.querySelectorAll('[data-seg]')) b.setAttribute('aria-selected', b.dataset.seg === histSeg);
+  $('hist-clear').hidden = !histQ;
+
+  const caught = list.length ? all.filter(p => !check(p).r.ok).length : 0;
+  const instant = all.reduce((n, p) => n + (p.instant || 0), 0);
+  $('hist-stats').innerHTML =
+    '<div class="st ok">' + icon('shield') + '<b>' + all.length + '</b><small>checked</small></div>' +
+    '<div class="st no">' + icon('ban') + '<b>' + caught + '</b><small>caught</small></div>' +
+    '<div class="st in">' + icon('flash') + '<b>' + instant + '</b><small>instant</small></div>';
+  $('hist-stats').hidden = histSeg !== 'all' || !!histQ;
+
+  let items = histSeg === 'saved' ? [...starred].sort((a, b) => (a.name || '').localeCompare(b.name || '')) : all;
+  if (histQ) items = items.filter(p => [p.name, p.brand, p.code].some(v => v && String(v).toLowerCase().includes(histQ)));
+  const meta = p => [p.brand ? markMatch(p.brand, histQ) : '', histQ && p.code.includes(histQ) ? markMatch(p.code, histQ) : ''].filter(Boolean);
+  const bolt = p => p.instant ? ' <span class="bolt" title="Shown instantly last time">' + icon('flash') + '</span>' : '';
+
+  let h = '';
+  if (histQ || histSeg === 'saved') {
+    const head = histQ ? items.length + (items.length === 1 ? ' match' : ' matches') : 'Your regulars';
+    if (items.length) h = '<div class="g"><span>' + head + '</span>' + (histSeg === 'saved' && !histQ ? '<span>A–Z</span>' : '') + '</div><ul class="list">' +
+      items.map(p => histRow(p, [...meta(p), (histSeg === 'saved' ? 'checked ' : '') + dayLabel(when(p)).replace(/^(Today|Yesterday)$/, s => s.toLowerCase())].join(' · ') + bolt(p))).join('') + '</ul>';
+  } else {
+    let day = null;
+    for (const p of items) {
+      const d = dayLabel(when(p));
+      if (d !== day) { h += (day ? '</ul>' : '') + '<div class="g"><span>' + esc(d) + '</span></div><ul class="list">'; day = d; }
+      h += histRow(p, [...meta(p), timeOf(when(p))].join(' · ') + bolt(p));
+    }
+    if (day) h += '</ul>';
+  }
+  $('hist').innerHTML = h;
+  const none = all.length && !items.length;
+  $('hist-none').hidden = !none;
+  $('hist-none').textContent = !none ? '' : histQ ? 'Nothing in ' + (histSeg === 'saved' ? 'Saved' : 'your history') + ' matches “' + histQ + '”.'
+    : 'Nothing saved yet. Tap the star on any result to keep it here.';
 }
 
 // ================================================================ enter ingredients sheet
@@ -570,8 +682,9 @@ async function pushList() {
   }
 }
 // Personal copy, for signed-in users (follows them to other phones).
-async function pushProduct(p) {
-  if (!account || p.source !== 'you') return;
+// force: also send products from a database (done when the star changes, so it follows you to other phones).
+async function pushProduct(p, force) {
+  if (!account || (p.source !== 'you' && !force)) return;
   try { await api('/api/products/' + p.code, { method: 'PUT', body: p }); } catch (e) { if (e.status === 401) signedOutByServer(); }
 }
 // Shared copy, for everyone who scans this barcode. Works signed in or not.
@@ -609,7 +722,7 @@ async function applyServerData(data, mergeLocal) {
   }
   for (const p of data.products || []) if (p && p.code) products[p.code] = { ...products[p.code], ...p };
   if (mergeLocal) {
-    Object.values(products).filter(p => p.source === 'you' && !(data.products || []).some(x => x.code === p.code)).forEach(pushProduct);
+    Object.values(products).filter(p => (p.source === 'you' || p.star) && !(data.products || []).some(x => x.code === p.code)).forEach(p => pushProduct(p, p.star));
   }
   lastSynced = JSON.stringify(server);
   save(); render();
@@ -885,6 +998,10 @@ $('b-info-main').onclick = () => {
 $('b-undo').onclick = () => { if (prev == null) return; list = JSON.parse(prev); prev = null; $('b-undo').hidden = true; save(); render(); toast('Undone'); };
 $('b-clear').onclick = () => { if (!list.length) return; snapshot(); list = []; save(); render(); toast('List cleared. Tap Undo to bring it back.'); };
 $('hist').onclick = e => { const b = e.target.closest('[data-code]'); if (b && products[b.dataset.code]) showProduct(products[b.dataset.code]); };
+$('hist-q').oninput = e => { histQ = e.target.value.trim().toLowerCase(); renderHistory(); };
+$('hist-clear').onclick = () => { $('hist-q').value = ''; histQ = ''; renderHistory(); $('hist-q').focus(); };
+for (const b of document.querySelectorAll('[data-seg]')) b.onclick = () => { histSeg = b.dataset.seg; renderHistory(); };
+$('product').onclick = e => { if (e.target.closest('#b-star')) toggleStar(); };
 $('b-forget').onclick = () => { products = {}; save(); render(); renderHistory(); deleteProducts(); toast('History cleared'); };
 
 const setup = createSetup({
