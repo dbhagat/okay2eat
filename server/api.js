@@ -118,7 +118,11 @@ async function currentUser(req, res) {
                          then now() + ($4 || ' days')::interval else expires_at end
      where id_hash = $1 and expires_at > now()
      returning user_id, expires_at`, [sha256(sid), !!res, String(SESSION_DAYS - RENEW_AFTER_DAYS), String(SESSION_DAYS)]);
-  if (!rows[0]) return null;
+  if (!rows[0]) {
+    // Diagnostics: the browser sent a cookie but there's no live session for it (Railway logs).
+    if (res) console.log('[auth] cookie sent but no live session; ua=' + str(req.headers['user-agent'], 160));
+    return null;
+  }
   const u = await q('select id, email from users where id = $1', [rows[0].user_id]);
   if (!u.rows[0]) return null;
   if (res) {
@@ -276,6 +280,7 @@ export async function handleApi(req, res, path) {
     const user = await currentUser(req, path === '/api/me' ? res : null);
 
     if (path === '/api/me' && req.method === 'GET') {
+      if (!user && !cookies(req)[COOKIE]) console.log('[auth] app opened with no sign-in cookie; ua=' + str(req.headers['user-agent'], 160));
       if (!user) return send(res, 200, { user: null, mail: mailReady() });
       return send(res, 200, { user: { email: user.email, sessionExpires: user.sessionExpires } });
     }

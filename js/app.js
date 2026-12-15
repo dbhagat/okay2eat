@@ -1025,6 +1025,47 @@ for (const b of document.querySelectorAll('[data-seg]')) b.onclick = () => { his
 $('product').onclick = e => { if (e.target.closest('#b-star')) toggleStar(); };
 $('b-forget').onclick = () => { products = {}; save(); render(); renderHistory(); deleteProducts(); toast('History cleared'); };
 
+// ---------------------------------------------------------------- in-app browsers
+// Links tapped in WhatsApp, Instagram, Facebook and similar open in that app's own browser.
+// On Android that's usually a WebView whose cookies and storage are thrown away when it closes,
+// so people get signed out every time. Spot it and offer to reopen the page in the real browser.
+function inAppBrowser() {
+  const ua = navigator.userAgent || '';
+  const android = /Android/i.test(ua), ios = /iPhone|iPad|iPod/i.test(ua);
+  const name = /WhatsApp/i.test(ua) ? 'WhatsApp' : /Instagram/i.test(ua) ? 'Instagram' : /FBAN|FBAV|FB_IAB/i.test(ua) ? 'Facebook'
+    : /Line\//i.test(ua) ? 'LINE' : /Snapchat/i.test(ua) ? 'Snapchat' : /LinkedInApp/i.test(ua) ? 'LinkedIn' : /GSA\//i.test(ua) ? 'the Google app' : '';
+  const webview = android && /; wv\)/.test(ua); // Android WebView marker
+  if (!name && !webview) return null;
+  return { name: name || 'another app', android, ios };
+}
+function showInAppHelp() {
+  const ia = inAppBrowser(); if (!ia) return;
+  const url = location.href.replace(/[?&]login=[^&#]*/, '');
+  const browser = ia.ios ? 'Safari' : 'Chrome';
+  for (const el of document.querySelectorAll('[data-inapp]')) el.hidden = false;
+  for (const el of document.querySelectorAll('[data-inapp-name]')) el.textContent = ia.name;
+  for (const el of document.querySelectorAll('[data-inapp-browser]')) el.textContent = browser;
+  for (const a of document.querySelectorAll('[data-inapp-open]')) {
+    if (ia.android) {
+      // Android: an intent link opens the same page in Chrome.
+      const u = new URL(url);
+      a.href = 'intent://' + u.host + u.pathname + u.search + '#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=' + encodeURIComponent(url) + ';end';
+    } else {
+      // iPhone in-app browsers can't hand off by link: copy it and say where to paste.
+      a.href = url;
+      a.onclick = async e => {
+        e.preventDefault();
+        try { await navigator.clipboard.writeText(url); toast('Link copied. Open Safari and paste it.'); } catch (err) { toast('Tap ••• or the share button, then “Open in Safari”.'); }
+      };
+    }
+  }
+  for (const el of document.querySelectorAll('[data-inapp-alt]')) {
+    el.hidden = false;
+    el.textContent = ia.ios ? 'Or tap ••• (or the share button) and choose “Open in Safari”.' : 'Or tap ⋮ at the top and choose “Open in Chrome”.';
+  }
+}
+showInAppHelp();
+
 const setup = createSetup({
   getList: () => list,
   setList: l => { snapshot(); list = l; save(); render(); },

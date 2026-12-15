@@ -58,6 +58,10 @@
 </header>
 
 <main id="main">
+<div class="inapp slim" data-inapp hidden>
+  <p>You’re in <span data-inapp-name>another app</span>’s browser, which forgets your sign-in when closed.</p>
+  <a class="btn sm" data-inapp-open href="/">Open in <span data-inapp-browser>Chrome</span></a>
+</div>
 
 <!-- ======================= SCAN ======================= -->
 <section class="view" id="v-scan" aria-labelledby="t-scan">
@@ -189,6 +193,12 @@
   <div class="gate-in" id="g-email">
     <div class="gate-body">
       <svg class="gate-logo" aria-hidden="true"><use href="#i-logo"/></svg>
+      <div class="inapp" data-inapp hidden>
+        <b>Open Okay2Eat in <span data-inapp-browser>Chrome</span> to stay signed in</b>
+        <p>You opened it inside <span data-inapp-name>another app</span>. Its built-in browser forgets your sign-in every time you close it.</p>
+        <a class="btn wide-btn" data-inapp-open href="/">Open in <span data-inapp-browser>Chrome</span></a>
+        <p class="inapp-alt" data-inapp-alt hidden></p>
+      </div>
       <h1 id="g-title">Know what’s okay to eat, in a scan.</h1>
       <p class="w-lead">Enter your email to sign in. New here? This creates your account. No password.</p>
       <form class="field big" id="f-login" autocomplete="on">
