@@ -43,6 +43,9 @@ create table if not exists sessions (
   user_agent   text
 );
 create index if not exists sessions_user on sessions (user_id);
+-- Backup key the phone keeps in its own storage, for browsers that drop cookies on close (added Dec 2026).
+alter table sessions add column if not exists device_hash text;
+create index if not exists sessions_device on sessions (device_hash);
 
 create table if not exists block_lists (
   user_id    bigint primary key references users(id) on delete cascade,

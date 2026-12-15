@@ -134,10 +134,14 @@ async function startSession(req, res, email) {
      on conflict (email) do update set last_login_at = now() returning id, email`, [email]);
   const user = u.rows[0];
   const sid = newSecret();
-  await q(`insert into sessions (id_hash, user_id, expires_at, user_agent) values ($1, $2, now() + ($3 || ' days')::interval, $4)`,
-    [sha256(sid), user.id, String(SESSION_DAYS), str(req.headers['user-agent'], 300)]);
+  // device: a second key for the same session that the app keeps in its own storage. Some browsers
+  // (private tabs, in-app browsers, some iPhone home-screen apps) throw cookies away when closed;
+  // with this key the app can quietly get a new cookie instead of asking for a new code.
+  const device = newSecret();
+  await q(`insert into sessions (id_hash, user_id, expires_at, user_agent, device_hash) values ($1, $2, now() + ($3 || ' days')::interval, $4, $5)`,
+    [sha256(sid), user.id, String(SESSION_DAYS), str(req.headers['user-agent'], 300), sha256(device)]);
   const data = await loadData(user.id);
-  return send(res, 200, { user: { email: user.email }, ...data },
+  return send(res, 200, { user: { email: user.email }, device, ...data },
     { 'Set-Cookie': sessionCookie(req, sid, SESSION_DAYS * 24 * 3600) });
 }
 
@@ -213,9 +217,27 @@ export async function handleApi(req, res, path) {
       return startSession(req, res, rows[0].email);
     }
 
+    // The cookie is gone but the app still has its device key: give it a fresh cookie for the same session.
+    if (path === '/api/auth/resume' && req.method === 'POST') {
+      if (limited('resume:' + clientIp(req), 60, 60 * 60 * 1000)) return send(res, 429, { error: 'slow_down' });
+      const body = await readJson(req);
+      const device = String(body.device || '');
+      if (!device || device.length > 100) return send(res, 401, { error: 'signed_out' });
+      const sid = newSecret();
+      const { rows } = await q(
+        `update sessions set id_hash = $2, last_seen_at = now(), expires_at = now() + ($3 || ' days')::interval
+         where device_hash = $1 and expires_at > now() returning user_id`, [sha256(device), sha256(sid), String(SESSION_DAYS)]);
+      if (!rows[0]) return send(res, 401, { error: 'signed_out' });
+      const u = await q('select email from users where id = $1', [rows[0].user_id]);
+      if (!u.rows[0]) return send(res, 401, { error: 'signed_out' });
+      return send(res, 200, { user: { email: u.rows[0].email } }, { 'Set-Cookie': sessionCookie(req, sid, SESSION_DAYS * 24 * 3600) });
+    }
+
     if (path === '/api/auth/logout' && req.method === 'POST') {
       const sid = cookies(req)[COOKIE];
       if (sid) await q('delete from sessions where id_hash = $1', [sha256(sid)]);
+      const body = await readJson(req).catch(() => ({}));
+      if (typeof body.device === 'string' && body.device.length <= 100) await q('delete from sessions where device_hash = $1', [sha256(body.device)]);
       return send(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie(req, '', 0) });
     }
 

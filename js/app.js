@@ -729,7 +729,15 @@ async function applyServerData(data, mergeLocal) {
   if (JSON.stringify(list) !== lastSynced) await pushList();
 }
 
-function signedOutByServer() {
+async function signedOutByServer() {
+  if (signedOutByServer.busy) return;
+  // Try the backup key once per app open, so a server that keeps saying no can't cause a loop.
+  if (!signedOutByServer.tried) {
+    signedOutByServer.busy = signedOutByServer.tried = true;
+    const r = await resumeSession();
+    signedOutByServer.busy = false;
+    if (r) { pushList(); return; } // got a fresh cookie; carry on
+  }
   account = null; save(); renderAccount();
   showGate(true);
   gateMsg('login-msg', 'You were signed out. Enter your email to sign in again.');
@@ -755,7 +763,17 @@ function drawOtp() {
 }
 
 // After a successful sign-in (code or link).
+// Backup sign-in key kept in the app's own storage (see /api/auth/resume on the server).
+const DEVICE = 'okay2eat.device';
+async function resumeSession() {
+  const device = localStorage.getItem(DEVICE);
+  if (!device) return null;
+  try { return await api('/api/auth/resume', { method: 'POST', body: { device } }); }
+  catch (e) { if (e.status === 401) localStorage.removeItem(DEVICE); return null; }
+}
+
 async function signedIn(r) {
+  if (r.device) localStorage.setItem(DEVICE, r.device);
   account = { email: r.user.email };
   await applyServerData(r, true); // keeps anything that was on the phone
   renderAccount(); showGate(false);
@@ -800,6 +818,8 @@ async function initAccount() {
     }
     if (account) { shareMissing(); return; }
   }
+  // Cookie gone (browser cleared it on close)? Use the backup key instead of asking for a new code.
+  if (!me.user) { const r = await resumeSession(); if (r) me.user = r.user; }
   if (me.user) {
     account = { email: me.user.email };
     showGate(false);
@@ -860,7 +880,8 @@ $('f-otp').onsubmit = async e => {
   } finally { $('b-otp').disabled = false; }
 };
 $('b-logout').onclick = async () => {
-  try { await api('/api/auth/logout', { method: 'POST', body: {} }); } catch (e) { /* signing out locally anyway */ }
+  try { await api('/api/auth/logout', { method: 'POST', body: { device: localStorage.getItem(DEVICE) || '' } }); } catch (e) { /* signing out locally anyway */ }
+  localStorage.removeItem(DEVICE);
   // Remove this person's data from the phone so the next person starts clean.
   account = null; list = []; products = {}; lastSynced = null; prev = null;
   localStorage.removeItem(DIRTY);
