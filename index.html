@@ -25,6 +25,7 @@
     <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></symbol>
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-3.5 8-10V5l-8-3-8 3v7c0 6.5 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></symbol>
     <symbol id="i-hash" viewBox="0 0 24 24"><path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 9"/></symbol>
     <symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3.5"/></symbol>
     <symbol id="i-text" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
@@ -96,12 +97,14 @@
   </form>
 
   <div class="tiles">
-    <button class="tile" id="b-photo"><span class="tile-ic"><svg class="ic"><use href="#i-camera"/></svg></span><span><b>Label photo</b><small>No barcode? Snap the ingredients</small></span></button>
-    <button class="tile" id="b-paste"><span class="tile-ic"><svg class="ic"><use href="#i-text"/></svg></span><span><b>Paste text</b><small>Type or paste an ingredient list</small></span></button>
+    <button class="tile" id="b-photo"><span class="tile-ic"><svg class="ic"><use href="#i-camera"/></svg></span><span><b>Label photo</b><small>Snap the ingredients</small></span></button>
+    <button class="tile" id="b-upload"><span class="tile-ic"><svg class="ic"><use href="#i-image"/></svg></span><span><b>Upload photo</b><small>Label or barcode pic</small></span></button>
+    <button class="tile span" id="b-paste"><span class="tile-ic"><svg class="ic"><use href="#i-text"/></svg></span><span><b>Paste text</b><small>Type or paste an ingredient list</small></span></button>
   </div>
 
   <p class="fine">Product data from <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>, a free database anyone can edit. Labels change, and some additives (like E471) can be plant or animal. When it matters, read the pack.</p>
   <input type="file" id="f-photo" accept="image/*" capture="environment" hidden>
+  <input type="file" id="f-upload" accept="image/*" hidden>
 </section>
 
 <!-- ======================= HISTORY ======================= -->
@@ -270,7 +273,11 @@
     </div>
     <div class="sheet-scroll">
       <p class="sub" id="enter-msg" tabindex="-1" autofocus></p>
-      <button class="tile wide" id="b-enter-photo"><span class="tile-ic"><svg class="ic"><use href="#i-camera"/></svg></span><span><b>Take a photo of the ingredients</b><small>Read on your phone. Check the text after.</small></span></button>
+      <div class="tiles pair">
+        <button class="tile" id="b-enter-photo"><span class="tile-ic"><svg class="ic"><use href="#i-camera"/></svg></span><span><b>Take a photo</b><small>Use the camera</small></span></button>
+        <button class="tile" id="b-enter-upload"><span class="tile-ic"><svg class="ic"><use href="#i-image"/></svg></span><span><b>Upload a photo</b><small>From your photos</small></span></button>
+      </div>
+      <p class="note pair-note">Read on your phone. Check the text after.</p>
       <div class="progress" id="ocr" hidden><div class="bar"><span id="ocr-bar"></span></div><p class="note" id="ocr-msg"></p></div>
       <div class="field" id="pname-wrap" hidden><svg class="ic lead" aria-hidden="true"><use href="#i-edit"/></svg><label class="sr" for="pname">Product name</label><input id="pname" maxlength="120" placeholder="Product name (optional)" autocomplete="off"></div>
       <label class="sr" for="txt">Ingredients</label>

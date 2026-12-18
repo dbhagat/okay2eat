@@ -160,6 +160,9 @@ textarea:focus { outline: none; border-color: var(--brand); }
 .tile b { display: block; font-size: 15.5px; }
 .tile small { display: block; color: var(--mute); font-size: 13px; line-height: 1.35; margin-top: 2px; }
 .tile.wide { width: 100%; margin-top: 14px; }
+.tile.span { grid-column: 1 / -1; }
+.tiles.pair { margin-top: 14px; }
+.pair-note { margin: 8px 2px 0; color: var(--mute); font-size: 13px; }
 .tile-ic { width: 42px; height: 42px; border-radius: 13px; background: var(--surface-2); display: grid; place-items: center; flex: none; }
 .tile-ic.brand { background: var(--brand-soft); color: var(--care); }
 @media (max-width: 370px) { .tiles { grid-template-columns: 1fr; } }

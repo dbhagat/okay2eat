@@ -599,14 +599,28 @@ function shrink(file, max = 2000) {
     img.src = u;
   });
 }
-async function readLabel(file) {
+// An uploaded picture from the scan screen: a barcode in it goes straight to lookup, otherwise read the label text.
+async function uploadPhoto(file) {
+  stopCamera();
+  let canvas;
+  toast('Reading the photo…');
+  try { canvas = await shrink(file); } catch (e) { toast((e && e.message) || 'Couldn’t open that photo'); return; }
+  try {
+    const det = await getDetector();
+    const c = (await det.detect(canvas)).map(b => digits(b.rawValue)).find(validBarcode);
+    if (c) { buzz(40); $('code').value = c; lookup(c); return; }
+  } catch (e) { /* no barcode reader or no barcode: read the text instead */ }
+  openEnter(null, 'Check a label photo', '');
+  readLabel(file, canvas);
+}
+async function readLabel(file, pre) {
   const m = $('ocr-msg'), bar = $('ocr-bar');
   $('ocr').hidden = false; bar.style.width = '4%';
   m.textContent = 'Reading the label… the first time takes a little longer.';
-  $('b-enter-photo').disabled = true;
+  $('b-enter-photo').disabled = $('b-enter-upload').disabled = true;
   let worker;
   try {
-    const canvas = await shrink(file);
+    const canvas = pre || await shrink(file);
     // A barcode in the photo is a bonus: use it if we don't have one yet.
     if (!current) {
       try { const det = await getDetector(); const f = await det.detect(canvas); const c = f.map(b => digits(b.rawValue)).find(validBarcode); if (c) { current = c; enterShare = true; } } catch (e) { /* no barcode, fine */ }
@@ -627,7 +641,7 @@ async function readLabel(file) {
   } catch (e) {
     m.textContent = (e && e.message) || 'Couldn’t read the photo. Type the ingredients instead.';
   } finally {
-    $('b-enter-photo').disabled = false;
+    $('b-enter-photo').disabled = $('b-enter-upload').disabled = false;
     if (worker) worker.terminate().catch(() => {});
   }
 }
@@ -912,8 +926,15 @@ $('b-fix').onclick = () => {
 };
 $('b-photo').onclick = () => { stopCamera(); openEnter(null, 'Check a label photo', 'Take a clear, close photo of the ingredients panel, in good light.'); $('f-photo').click(); };
 $('b-paste').onclick = () => { stopCamera(); openEnter(null, 'Paste ingredients', ''); setTimeout(() => $('txt').focus(), 250); };
+$('b-upload').onclick = () => { $('f-upload').dataset.from = 'scan'; $('f-upload').click(); };
 $('b-enter-photo').onclick = () => $('f-photo').click();
+$('b-enter-upload').onclick = () => { $('f-upload').dataset.from = 'enter'; $('f-upload').click(); };
 $('f-photo').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) readLabel(f); };
+$('f-upload').onchange = e => {
+  const f = e.target.files[0], fromEnter = e.target.dataset.from === 'enter';
+  e.target.value = ''; delete e.target.dataset.from;
+  if (f) { if (fromEnter) readLabel(f); else uploadPhoto(f); }
+};
 $('b-check').onclick = submitEnter;
 $('b-sample').onclick = () => { $('txt').value = SAMPLE; };
 
