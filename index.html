@@ -98,13 +98,13 @@
 
   <div class="tiles">
     <button class="tile" id="b-photo"><span class="tile-ic"><svg class="ic"><use href="#i-camera"/></svg></span><span><b>Label photo</b><small>Snap the ingredients</small></span></button>
-    <button class="tile" id="b-upload"><span class="tile-ic"><svg class="ic"><use href="#i-image"/></svg></span><span><b>Upload photo</b><small>Label or barcode pic</small></span></button>
+    <button class="tile" id="b-upload"><span class="tile-ic"><svg class="ic"><use href="#i-image"/></svg></span><span><b>Upload photos</b><small>One or more, any side</small></span></button>
     <button class="tile span" id="b-paste"><span class="tile-ic"><svg class="ic"><use href="#i-text"/></svg></span><span><b>Paste text</b><small>Type or paste an ingredient list</small></span></button>
   </div>
 
   <p class="fine">Product data from <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>, a free database anyone can edit. Labels change, and some additives (like E471) can be plant or animal. When it matters, read the pack.</p>
   <input type="file" id="f-photo" accept="image/*" capture="environment" hidden>
-  <input type="file" id="f-upload" accept="image/*" hidden>
+  <input type="file" id="f-upload" accept="image/*" multiple hidden>
 </section>
 
 <!-- ======================= HISTORY ======================= -->
@@ -275,9 +275,9 @@
       <p class="sub" id="enter-msg" tabindex="-1" autofocus></p>
       <div class="tiles pair">
         <button class="tile" id="b-enter-photo"><span class="tile-ic"><svg class="ic"><use href="#i-camera"/></svg></span><span><b>Take a photo</b><small>Use the camera</small></span></button>
-        <button class="tile" id="b-enter-upload"><span class="tile-ic"><svg class="ic"><use href="#i-image"/></svg></span><span><b>Upload a photo</b><small>From your photos</small></span></button>
+        <button class="tile" id="b-enter-upload"><span class="tile-ic"><svg class="ic"><use href="#i-image"/></svg></span><span><b>Upload photos</b><small>Pick one or more</small></span></button>
       </div>
-      <p class="note pair-note">Read on your phone. Check the text after.</p>
+      <p class="note pair-note" id="pair-note"></p>
       <div class="progress" id="ocr" hidden><div class="bar"><span id="ocr-bar"></span></div><p class="note" id="ocr-msg"></p></div>
       <div class="field" id="pname-wrap" hidden><svg class="ic lead" aria-hidden="true"><use href="#i-edit"/></svg><label class="sr" for="pname">Product name</label><input id="pname" maxlength="120" placeholder="Product name (optional)" autocomplete="off"></div>
       <label class="sr" for="txt">Ingredients</label>

@@ -546,6 +546,7 @@ function openEnter(code, title, msg, base, share) {
   $('enter-msg').textContent = msg;
   $('enter-msg').hidden = !msg;
   $('ocr').hidden = true;
+  photosRead = 0; photoButtons();
   $('b-sample').hidden = !!code;
   $('txt').value = code && products[code] && products[code].text ? products[code].text : '';
   // For a barcode nobody has named yet, let people add a name (it's shared along with the ingredients).
@@ -599,49 +600,75 @@ function shrink(file, max = 2000) {
     img.src = u;
   });
 }
-// An uploaded picture from the scan screen: a barcode in it goes straight to lookup, otherwise read the label text.
-async function uploadPhoto(file) {
-  stopCamera();
-  let canvas;
-  toast('Reading the photo…');
-  try { canvas = await shrink(file); } catch (e) { toast((e && e.message) || 'Couldn’t open that photo'); return; }
-  try {
-    const det = await getDetector();
-    const c = (await det.detect(canvas)).map(b => digits(b.rawValue)).find(validBarcode);
-    if (c) { buzz(40); $('code').value = c; lookup(c); return; }
-  } catch (e) { /* no barcode reader or no barcode: read the text instead */ }
-  openEnter(null, 'Check a label photo', '');
-  readLabel(file, canvas);
+// Photos read in this sheet so far. The first replaces the text; later ones (other sides of a round pack) are added to it.
+let photosRead = 0;
+const ROUND_TIP = 'Round or curved pack? Take one photo per side, or pick several at once. Each photo’s text is added to the list.';
+function photoButtons() {
+  const more = photosRead > 0;
+  $('b-enter-photo').querySelector('b').textContent = more ? 'Add another photo' : 'Take a photo';
+  $('b-enter-upload').querySelector('b').textContent = more ? 'Upload more' : 'Upload photos';
+  $('pair-note').textContent = more ? 'Got the whole list? Check the text against the pack, then tap Check.' : ROUND_TIP;
 }
-async function readLabel(file, pre) {
-  const m = $('ocr-msg'), bar = $('ocr-bar');
+
+// Pictures uploaded from the scan screen: one picture with a barcode goes straight to lookup, otherwise read the label text.
+async function uploadPhotos(files) {
+  stopCamera();
+  toast(files.length > 1 ? 'Reading ' + files.length + ' photos…' : 'Reading the photo…');
+  if (files.length === 1) {
+    let canvas;
+    try { canvas = await shrink(files[0]); } catch (e) { toast((e && e.message) || 'Couldn’t open that photo'); return; }
+    try {
+      const det = await getDetector();
+      const c = (await det.detect(canvas)).map(b => digits(b.rawValue)).find(validBarcode);
+      if (c) { buzz(40); $('code').value = c; lookup(c); return; }
+    } catch (e) { /* no barcode reader or no barcode: read the text instead */ }
+    openEnter(null, 'Check a label photo', '');
+    return readLabel([files[0]], [canvas]);
+  }
+  openEnter(null, 'Check a label photo', '');
+  readLabel(files);
+}
+
+async function readLabel(files, pre = []) {
+  const m = $('ocr-msg'), bar = $('ocr-bar'), n = files.length;
   $('ocr').hidden = false; bar.style.width = '4%';
   m.textContent = 'Reading the label… the first time takes a little longer.';
   $('b-enter-photo').disabled = $('b-enter-upload').disabled = true;
-  let worker;
+  let worker, got = 0, step = 0;
+  const label = () => n > 1 ? 'Reading photo ' + (step + 1) + ' of ' + n + '… ' : 'Reading the label… ';
   try {
-    const canvas = pre || await shrink(file);
-    // A barcode in the photo is a bonus: use it if we don't have one yet.
-    if (!current) {
-      try { const det = await getDetector(); const f = await det.detect(canvas); const c = f.map(b => digits(b.rawValue)).find(validBarcode); if (c) { current = c; enterShare = true; } } catch (e) { /* no barcode, fine */ }
-    }
     await loadTesseract();
-    bar.style.width = '15%';
+    bar.style.width = '10%';
     worker = await window.Tesseract.createWorker('eng', 1, {
-      logger: x => { if (x.status === 'recognizing text') { const pct = Math.round(x.progress * 100); bar.style.width = (15 + pct * 0.85) + '%'; m.textContent = 'Reading the label… ' + pct + '%'; } },
+      logger: x => { if (x.status === 'recognizing text') { const pct = Math.round(x.progress * 100); bar.style.width = (10 + (step + x.progress) / n * 90) + '%'; m.textContent = label() + pct + '%'; } },
     });
-    const { data } = await worker.recognize(canvas);
-    let text = (data.text || '').replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
-    const i = text.toLowerCase().indexOf('ingredient');
-    if (i > 0) text = text.slice(i);
+    for (; step < n; step++) {
+      let canvas;
+      try { canvas = pre[step] || await shrink(files[step]); } catch (e) { continue; }
+      // A barcode in the photo is a bonus: use it if we don't have one yet.
+      if (!current) {
+        try { const det = await getDetector(); const f = await det.detect(canvas); const c = f.map(b => digits(b.rawValue)).find(validBarcode); if (c) { current = c; enterShare = true; } } catch (e) { /* no barcode, fine */ }
+      }
+      const { data } = await worker.recognize(canvas);
+      let text = (data.text || '').replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
+      const i = text.toLowerCase().indexOf('ingredient');
+      if (i > 0) text = text.slice(i);
+      if (!text) continue;
+      const before = photosRead > 0 ? $('txt').value.trim() : '';
+      $('txt').value = before ? before + '\n' + text : text;
+      photosRead++; got++;
+    }
     bar.style.width = '100%';
-    if (!text) { m.textContent = 'Couldn’t find any text. Try a closer, sharper photo in good light, or type the ingredients.'; return; }
-    $('txt').value = text;
-    m.textContent = 'Done. Photo reading isn’t perfect: compare the text with the pack, fix any mistakes, then tap Check.' + (current ? ' It’ll be saved for barcode ' + current + '.' : '');
+    if (!got) { m.textContent = 'Couldn’t find any text. Try a closer, sharper photo in good light, or type the ingredients.'; return; }
+    m.textContent = (n > 1 ? 'Read ' + got + ' of ' + n + ' photos. ' : 'Done. ') +
+      (photosRead > 1 ? 'The text from each photo is joined below, so the overlap between sides may repeat. ' : '') +
+      'Photo reading isn’t perfect: compare the text with the pack, fix any mistakes, then tap Check.' +
+      (current ? ' It’ll be saved for barcode ' + current + '.' : '');
   } catch (e) {
     m.textContent = (e && e.message) || 'Couldn’t read the photo. Type the ingredients instead.';
   } finally {
     $('b-enter-photo').disabled = $('b-enter-upload').disabled = false;
+    photoButtons();
     if (worker) worker.terminate().catch(() => {});
   }
 }
@@ -929,11 +956,12 @@ $('b-paste').onclick = () => { stopCamera(); openEnter(null, 'Paste ingredients'
 $('b-upload').onclick = () => { $('f-upload').dataset.from = 'scan'; $('f-upload').click(); };
 $('b-enter-photo').onclick = () => $('f-photo').click();
 $('b-enter-upload').onclick = () => { $('f-upload').dataset.from = 'enter'; $('f-upload').click(); };
-$('f-photo').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) readLabel(f); };
+$('f-photo').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) readLabel([f]); };
 $('f-upload').onchange = e => {
-  const f = e.target.files[0], fromEnter = e.target.dataset.from === 'enter';
+  const files = [...e.target.files], fromEnter = e.target.dataset.from === 'enter';
   e.target.value = ''; delete e.target.dataset.from;
-  if (f) { if (fromEnter) readLabel(f); else uploadPhoto(f); }
+  if (!files.length) return;
+  if (fromEnter) readLabel(files); else uploadPhotos(files);
 };
 $('b-check').onclick = submitEnter;
 $('b-sample').onclick = () => { $('txt').value = SAMPLE; };
