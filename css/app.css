@@ -540,3 +540,6 @@ html.gate-open body, html.setup-open body { overflow: hidden; }
 .inapp.slim[hidden] { display: none; }
 .inapp.slim p { margin: 0; flex: 1; font-size: 13.5px; }
 .inapp.slim .btn { flex: none; background: var(--brand); color: var(--brand-ink); }
+.photo-note { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 12px; padding: 12px 14px; border-radius: var(--r); background: var(--surface-2); border: 1px dashed var(--line); font-size: 14px; line-height: 1.4; }
+.photo-note .ic { flex: none; margin-top: 2px; color: var(--care); }
+.note.warn, #ocr-msg.warn { color: var(--no, #c62828); font-weight: 600; }

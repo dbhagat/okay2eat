@@ -104,7 +104,7 @@ function cleanProduct(code, p) {
   if (!p || typeof p.text !== 'string' || !p.text.trim()) throw httpError(400, 'Missing ingredients');
   return { code, name: str(p.name, 200), brand: str(p.brand, 120), img: /^https:\/\//.test(p.img || '') ? str(p.img, 500) : '', text: str(p.text, 8000),
     source: ['off', 'shared'].includes(p.source) ? p.source : 'you', at: Number(p.at) || Date.now(), seen: Number(p.seen) || undefined, star: !!p.star,
-    allergens: strList(p.allergens), traces: strList(p.traces), nonVeg: !!p.nonVeg, foreign: !!p.foreign };
+    allergens: strList(p.allergens), traces: strList(p.traces), nonVeg: !!p.nonVeg, foreign: !!p.foreign, photo: !!p.photo };
 }
 
 // ------------------------------------------------------------------ sessions
@@ -249,7 +249,7 @@ export async function handleApi(req, res, path) {
     const sm = path.match(/^\/api\/shared\/(\d{8,14})$/);
     if (sm && req.method === 'GET') {
       if (limited('shared:' + clientIp(req), 300, 60 * 60 * 1000)) return send(res, 429, { error: 'slow_down' });
-      const { rows } = await q('select code, name, brand, text, created_at, updated_at, edits from shared_products where code = $1', [sm[1]]);
+      const { rows } = await q('select code, name, brand, text, from_photo, created_at, updated_at, edits from shared_products where code = $1', [sm[1]]);
       if (!rows[0]) return send(res, 404, { error: 'not_found' });
       return send(res, 200, { product: rows[0] });
     }
@@ -262,16 +262,16 @@ export async function handleApi(req, res, path) {
       if (limited(key, user ? 60 : 20, 60 * 60 * 1000)) return send(res, 429, { error: 'slow_down' });
       const p = cleanProduct(sm[1], await readJson(req));
       if (user) {
-        await q(`insert into shared_products (code, name, brand, text, created_by, updated_by) values ($1, $2, $3, $4, $5, $5)
-                 on conflict (code) do update set
+        await q(`insert into shared_products (code, name, brand, text, created_by, updated_by, from_photo) values ($1, $2, $3, $4, $5, $5, $6)
+                 on conflict (code) do update set from_photo = excluded.from_photo,
                    name = coalesce(nullif(excluded.name, ''), shared_products.name),
                    brand = coalesce(nullif(excluded.brand, ''), shared_products.brand),
                    text = excluded.text, updated_by = excluded.updated_by, updated_at = now(),
-                   edits = shared_products.edits + 1`, [p.code, p.name, p.brand, p.text, user.id]);
+                   edits = shared_products.edits + 1`, [p.code, p.name, p.brand, p.text, user.id, p.photo]);
         return send(res, 200, { shared: true });
       }
-      const r = await q(`insert into shared_products (code, name, brand, text) values ($1, $2, $3, $4)
-                         on conflict (code) do nothing returning code`, [p.code, p.name, p.brand, p.text]);
+      const r = await q(`insert into shared_products (code, name, brand, text, from_photo) values ($1, $2, $3, $4, $5)
+                         on conflict (code) do nothing returning code`, [p.code, p.name, p.brand, p.text, p.photo]);
       return send(res, 200, { shared: r.rowCount > 0, exists: r.rowCount === 0 });
     }
 

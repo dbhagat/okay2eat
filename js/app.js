@@ -1,5 +1,6 @@
 import { K, PRESETS, WHY, label, reasonFor, catches, analyse, highlight, resolveItem, validBarcode } from './rules.js';
 import { mergeLabels } from './merge.js';
+import { findListBox, trimList, readability, cleanList } from './labelocr.js';
 import { createSetup, dietsIn, coverMap, ALLERGY_KEYS, EMOJI, short } from './setup.js';
 
 // ================================================================ helpers
@@ -267,11 +268,12 @@ async function fetchShared(code) {
     const { product: s } = await r.json();
     if (!s || !s.text) return null;
     return { code, name: s.name || '', brand: s.brand || '', img: '', text: s.text, traces: [], allergens: [], nonVeg: false, foreign: false,
-      source: 'shared', at: Date.parse(s.updated_at) || Date.now(), added: Date.parse(s.created_at) || Date.now() };
+      source: 'shared', photo: !!s.from_photo, at: Date.parse(s.updated_at) || Date.now(), added: Date.parse(s.created_at) || Date.now() };
   } catch (e) { return null; }
 }
 
-async function lookup(code) {
+// thenRead: a photo that held the barcode; if the barcode isn't known yet, read its ingredients straight away.
+async function lookup(code, thenRead) {
   code = digits(code);
   if (code.length < 8) { toast('Enter the full barcode number'); return; }
   if (!list.length) { setup.open(); return; }
@@ -306,10 +308,12 @@ async function lookup(code) {
   const shareHint = accountsOn ? ' Once you add them, everyone who scans this barcode will see them too.' : '';
   if (offError) {
     openEnter(code, 'Can’t reach the database', 'Check your connection, or enter the ingredients from the pack. They’ll be remembered for barcode ' + code + '.' + shareHint, null, true);
+    if (thenRead) thenRead();
     return;
   }
   const name = res.found && res.product.name ? '“' + res.product.name + '” is in Open Food Facts but has no ingredient list yet.' : 'Barcode ' + code + ' isn’t in Open Food Facts yet.';
-  openEnter(code, 'Not found yet', name + ' Snap the ingredients or type them in.' + shareHint, res.found ? res.product : null, true);
+  openEnter(code, 'Not found yet', name + (thenRead ? ' Reading the ingredients from your photo.' : ' Snap the ingredients or type them in.') + shareHint, res.found ? res.product : null, true);
+  if (thenRead) thenRead();
 }
 
 // Background refresh of a product shown from the phone's copy. Keeps your star and counts;
@@ -345,7 +349,16 @@ function check(p) {
   const text = p.text + (p.allergens && p.allergens.length ? '\nAllergens: ' + p.allergens.join(', ') : '');
   const r = analyse(text, list, { traces: p.traces || [], nonVeg: !!p.nonVeg });
   if (p.foreign) r.notes.push('the ingredients aren’t in English, so some items may be missed');
+  // Text people entered or a photo read can be garbled. Never call garbled text safe.
+  if (r.ok && p.source !== 'off' && !clearEnough(p.text, 0.4)) r.unclear = true;
   return { text, r };
+}
+
+// Words we know: common label words plus every term the block lists look for and the user's own items.
+const knownTerms = () => [...Object.values(K).flatMap(k => [...(k.t || []), ...(k.m || []), ...(k.x || [])]), ...list.map(it => it.c || '')];
+function clearEnough(text, min) {
+  const q = readability(text, knownTerms());
+  return q.words >= 2 && q.score >= min;
 }
 
 function showBusy(msg) {
@@ -380,9 +393,16 @@ function showProduct(p, notice, instant) {
   $('srcnote').hidden = !banner;
   $('srcnote-txt').textContent = banner;
   renderDetail(text, r, p.traces);
+  photoNote(p.photo);
   $('b-fix').hidden = false;
   current = p.code;
   openSheet($('result'));
+}
+
+// Lists read from a photo get a clear marker: the app's reading, which can miss ingredients.
+function photoNote(on) {
+  const d = $('detail'); if (!on || !d) return;
+  d.insertAdjacentHTML('afterbegin', '<p class="photo-note">' + icon('camera') + '<span><b>Read from a photo.</b> This is the list as Okay2Eat recognised it, with unreadable bits left out. It may miss some ingredients, so check the pack too.</span></p>');
 }
 
 function starBtn(on) {
@@ -399,11 +419,13 @@ function toggleStar() {
   if (currentTab === 'history') renderHistory();
 }
 
-function showText(text) {
+function showText(text, photo) {
   const r = analyse(text, list);
+  if (r.ok && !clearEnough(text, 0.4)) r.unclear = true;
   renderVerdict(r);
   $('product').innerHTML = ''; $('srcnote').hidden = true;
   renderDetail(text, r, []);
+  photoNote(photo);
   $('b-fix').hidden = true;
   openSheet($('result'));
 }
@@ -417,6 +439,16 @@ function renderVerdict(r) {
     $('v-icon').innerHTML = '<use href="#i-ban"/>';
     $('v-title').textContent = 'Not okay to eat';
     $('v-why').textContent = 'Contains ' + joinNames(r.red.map(x => label(x.it))) + '.';
+    $('care').hidden = true;
+    buzz([30, 60, 30]);
+    return;
+  }
+  if (r.unclear) {
+    // Still only green or red: unreadable text is never shown as okay.
+    v.className = 'verdict no';
+    $('v-icon').innerHTML = '<use href="#i-ban"/>';
+    $('v-title').textContent = 'Can’t confirm it’s okay';
+    $('v-why').textContent = 'The ingredient text is unclear or not in English. Tap Fix to retake the photo or type the list.';
     $('care').hidden = true;
     buzz([30, 60, 30]);
     return;
@@ -561,11 +593,18 @@ async function submitEnter() {
   const text = $('txt').value.trim();
   if (!text) { toast('Type or photograph the ingredients first'); return; }
   if (!list.length) { closeSheet($('enter')); toast('Set up your block list first'); tab('list'); return; }
+  // Text from a photo must read as an English ingredient list before it's checked or shared.
+  if (photosRead > 0 && !clearEnough(text, 0.6)) {
+    const m = $('ocr-msg'); $('ocr').hidden = false;
+    m.textContent = 'This doesn’t read as a clear English ingredient list, so Okay2Eat can’t say it’s safe. Retake a close photo of just the English ingredients, or correct the text, then tap Check.';
+    m.classList.add('warn'); buzz([30, 60, 30]);
+    return;
+  }
   $('enter').close();
   if (current) {
     const old = products[current] || enterProduct || {};
     const p = { code: current, name: old.name || $('pname').value.trim().slice(0, 120), brand: old.brand || '', img: old.img || '', text, traces: [], allergens: [], nonVeg: false, foreign: false,
-      source: 'you', share: enterShare, at: Date.now(), seen: Date.now() };
+      source: 'you', share: enterShare, photo: photosRead > 0, at: Date.now(), seen: Date.now() };
     products[current] = p; save(); render();
     pushProduct(p);
     const shared = p.share ? await shareProduct(p) : null;
@@ -574,7 +613,7 @@ async function submitEnter() {
       : shared === 'exists' ? 'Saved on this phone. Sign in to change the shared version.'
       : p.share && accountsOn ? 'Saved on this phone. It’ll be shared when you’re back online.' : 'Saved for barcode ' + current);
   } else {
-    showText(text);
+    showText(text, photosRead > 0);
   }
 }
 
@@ -622,7 +661,7 @@ async function uploadPhotos(files) {
     try {
       const det = await getDetector();
       const c = (await det.detect(canvas)).map(b => digits(b.rawValue)).find(validBarcode);
-      if (c) { buzz(40); $('code').value = c; lookup(c); return; }
+      if (c) { buzz(40); $('code').value = c; lookup(c, () => readLabel([files[0]], [canvas])); return; }
     } catch (e) { /* no barcode reader or no barcode: read the text instead */ }
     openEnter(null, 'Check a label photo', '');
     return readLabel([files[0]], [canvas]);
@@ -631,9 +670,30 @@ async function uploadPhotos(files) {
   readLabel(files);
 }
 
+// Read one photo. First pass finds the English "INGREDIENTS" heading; the second reads just that column,
+// enlarged, so other languages, nutrition tables and barcodes printed alongside don't get mixed in.
+async function readOne(worker, canvas) {
+  await worker.setParameters({ tessedit_pageseg_mode: '3' });
+  const { data } = await worker.recognize(canvas, {}, { blocks: true, text: true });
+  const lines = [];
+  for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) lines.push(l);
+  const whole = trimList(data.text);
+  const box = findListBox(lines, canvas.width, canvas.height);
+  if (!box) return cleanList(whole, knownTerms());
+  const s = Math.min(2, 2400 / box.width);
+  const crop = document.createElement('canvas');
+  crop.width = Math.round(box.width * s); crop.height = Math.round(box.height * s);
+  const g = crop.getContext('2d'); g.imageSmoothingQuality = 'high';
+  g.drawImage(canvas, box.left, box.top, box.width, box.height, 0, 0, crop.width, crop.height);
+  await worker.setParameters({ tessedit_pageseg_mode: '4' }); // one column of text
+  const second = trimList((await worker.recognize(crop)).data.text);
+  // Keep whichever reading looks more like an ingredient list.
+  return cleanList(readability(second).score >= readability(whole).score ? second : whole, knownTerms());
+}
+
 async function readLabel(files, pre = []) {
   const m = $('ocr-msg'), bar = $('ocr-bar'), n = files.length;
-  $('ocr').hidden = false; bar.style.width = '4%';
+  $('ocr').hidden = false; bar.style.width = '4%'; m.classList.remove('warn');
   m.textContent = 'Reading the label… the first time takes a little longer.';
   $('b-enter-photo').disabled = $('b-enter-upload').disabled = true;
   let worker, got = 0, step = 0;
@@ -651,10 +711,7 @@ async function readLabel(files, pre = []) {
       if (!current) {
         try { const det = await getDetector(); const f = await det.detect(canvas); const c = f.map(b => digits(b.rawValue)).find(validBarcode); if (c) { current = c; enterShare = true; } } catch (e) { /* no barcode, fine */ }
       }
-      const { data } = await worker.recognize(canvas);
-      let text = (data.text || '').replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
-      const i = text.toLowerCase().indexOf('ingredient');
-      if (i > 0) text = text.slice(i);
+      const text = await readOne(worker, canvas);
       if (!text) continue;
       // If the text was edited since the last photo, keep the edited version as the base.
       if (photosRead > 0 && $('txt').value !== lastMerged) photoTexts = [$('txt').value];
@@ -663,7 +720,7 @@ async function readLabel(files, pre = []) {
       photosRead++; got++;
     }
     bar.style.width = '100%';
-    if (!got) { m.textContent = 'Couldn’t find any text. Try a closer, sharper photo in good light, or type the ingredients.'; return; }
+    if (!got) { m.textContent = 'Couldn’t find an English ingredient list in this photo. Try a close, sharp photo of just the English ingredients, or type them.'; m.classList.add('warn'); return; }
     m.textContent = (got < n ? 'Read ' + got + ' of ' + n + ' photos. ' : photosRead > 1 ? '' : 'Done. ') +
       (photosRead > 1 ? 'Joined ' + photosRead + ' photos into one list and removed the overlap. ' : '') +
       'Photo reading isn’t perfect: compare the text with the pack, fix any mistakes, then tap Check.' +
@@ -737,7 +794,7 @@ async function pushProduct(p, force) {
 async function shareProduct(p) {
   if (!p || p.source !== 'you' || !p.share || !accountsOn) return null;
   try {
-    const r = await api('/api/shared/' + p.code, { method: 'POST', body: { name: p.name, brand: p.brand, text: p.text } });
+    const r = await api('/api/shared/' + p.code, { method: 'POST', body: { name: p.name, brand: p.brand, text: p.text, photo: !!p.photo } });
     const out = r.shared ? 'ok' : r.exists ? 'exists' : null;
     if (out && products[p.code]) { products[p.code].sharedOk = true; save(); }
     return out;
