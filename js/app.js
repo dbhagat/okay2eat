@@ -1,4 +1,5 @@
 import { K, PRESETS, WHY, label, reasonFor, catches, analyse, highlight, resolveItem, validBarcode } from './rules.js';
+import { mergeLabels } from './merge.js';
 import { createSetup, dietsIn, coverMap, ALLERGY_KEYS, EMOJI, short } from './setup.js';
 
 // ================================================================ helpers
@@ -546,7 +547,7 @@ function openEnter(code, title, msg, base, share) {
   $('enter-msg').textContent = msg;
   $('enter-msg').hidden = !msg;
   $('ocr').hidden = true;
-  photosRead = 0; photoButtons();
+  photosRead = 0; photoTexts = []; lastMerged = ''; photoButtons();
   $('b-sample').hidden = !!code;
   $('txt').value = code && products[code] && products[code].text ? products[code].text : '';
   // For a barcode nobody has named yet, let people add a name (it's shared along with the ingredients).
@@ -600,9 +601,10 @@ function shrink(file, max = 2000) {
     img.src = u;
   });
 }
-// Photos read in this sheet so far. The first replaces the text; later ones (other sides of a round pack) are added to it.
-let photosRead = 0;
-const ROUND_TIP = 'Round or curved pack? Take one photo per side, or pick several at once. Each photo’s text is added to the list.';
+// Text read from each photo in this sheet so far. Several photos (sides of a round pack) are joined into one list
+// by js/merge.js, which drops the overlap between neighbouring photos.
+let photosRead = 0, photoTexts = [], lastMerged = '';
+const ROUND_TIP = 'Round or curved pack? Take one photo per side, or pick several at once, with a little overlap. Okay2Eat joins them into one list.';
 function photoButtons() {
   const more = photosRead > 0;
   $('b-enter-photo').querySelector('b').textContent = more ? 'Add another photo' : 'Take a photo';
@@ -654,14 +656,16 @@ async function readLabel(files, pre = []) {
       const i = text.toLowerCase().indexOf('ingredient');
       if (i > 0) text = text.slice(i);
       if (!text) continue;
-      const before = photosRead > 0 ? $('txt').value.trim() : '';
-      $('txt').value = before ? before + '\n' + text : text;
+      // If the text was edited since the last photo, keep the edited version as the base.
+      if (photosRead > 0 && $('txt').value !== lastMerged) photoTexts = [$('txt').value];
+      photoTexts.push(text);
+      $('txt').value = lastMerged = photoTexts.length > 1 ? mergeLabels(photoTexts) : text;
       photosRead++; got++;
     }
     bar.style.width = '100%';
     if (!got) { m.textContent = 'Couldn’t find any text. Try a closer, sharper photo in good light, or type the ingredients.'; return; }
-    m.textContent = (n > 1 ? 'Read ' + got + ' of ' + n + ' photos. ' : 'Done. ') +
-      (photosRead > 1 ? 'The text from each photo is joined below, so the overlap between sides may repeat. ' : '') +
+    m.textContent = (got < n ? 'Read ' + got + ' of ' + n + ' photos. ' : photosRead > 1 ? '' : 'Done. ') +
+      (photosRead > 1 ? 'Joined ' + photosRead + ' photos into one list and removed the overlap. ' : '') +
       'Photo reading isn’t perfect: compare the text with the pack, fix any mistakes, then tap Check.' +
       (current ? ' It’ll be saved for barcode ' + current + '.' : '');
   } catch (e) {
