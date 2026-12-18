@@ -1,9 +1,9 @@
 // Okay2Eat service worker: keeps the app working offline.
 // Bump VERSION whenever app files change so phones pick up the new version.
-const VERSION = 'okay2eat-v20';
+const VERSION = 'okay2eat-v23';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
-  'css/app.css', 'js/app.js', 'js/rules.js', 'js/setup.js',
+  'css/app.css', 'js/app.js', 'js/rules.js', 'js/setup.js', 'js/merge.js',
   'vendor/barcode-detector/ponyfill.js', 'vendor/zxing/zxing_reader.wasm',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
 ];

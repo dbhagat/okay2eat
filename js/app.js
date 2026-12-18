@@ -1,4 +1,5 @@
 import { K, PRESETS, WHY, label, reasonFor, catches, analyse, highlight, resolveItem, validBarcode } from './rules.js';
+import { mergeLabels } from './merge.js';
 import { createSetup, dietsIn, coverMap, ALLERGY_KEYS, EMOJI, short } from './setup.js';
 
 // ================================================================ helpers
@@ -546,6 +547,7 @@ function openEnter(code, title, msg, base, share) {
   $('enter-msg').textContent = msg;
   $('enter-msg').hidden = !msg;
   $('ocr').hidden = true;
+  photosRead = 0; photoTexts = []; lastMerged = ''; photoButtons();
   $('b-sample').hidden = !!code;
   $('txt').value = code && products[code] && products[code].text ? products[code].text : '';
   // For a barcode nobody has named yet, let people add a name (it's shared along with the ingredients).
@@ -599,35 +601,78 @@ function shrink(file, max = 2000) {
     img.src = u;
   });
 }
-async function readLabel(file) {
-  const m = $('ocr-msg'), bar = $('ocr-bar');
+// Text read from each photo in this sheet so far. Several photos (sides of a round pack) are joined into one list
+// by js/merge.js, which drops the overlap between neighbouring photos.
+let photosRead = 0, photoTexts = [], lastMerged = '';
+const ROUND_TIP = 'Round or curved pack? Take one photo per side, or pick several at once, with a little overlap. Okay2Eat joins them into one list.';
+function photoButtons() {
+  const more = photosRead > 0;
+  $('b-enter-photo').querySelector('b').textContent = more ? 'Add another photo' : 'Take a photo';
+  $('b-enter-upload').querySelector('b').textContent = more ? 'Upload more' : 'Upload photos';
+  $('pair-note').textContent = more ? 'Got the whole list? Check the text against the pack, then tap Check.' : ROUND_TIP;
+}
+
+// Pictures uploaded from the scan screen: one picture with a barcode goes straight to lookup, otherwise read the label text.
+async function uploadPhotos(files) {
+  stopCamera();
+  toast(files.length > 1 ? 'Reading ' + files.length + ' photos…' : 'Reading the photo…');
+  if (files.length === 1) {
+    let canvas;
+    try { canvas = await shrink(files[0]); } catch (e) { toast((e && e.message) || 'Couldn’t open that photo'); return; }
+    try {
+      const det = await getDetector();
+      const c = (await det.detect(canvas)).map(b => digits(b.rawValue)).find(validBarcode);
+      if (c) { buzz(40); $('code').value = c; lookup(c); return; }
+    } catch (e) { /* no barcode reader or no barcode: read the text instead */ }
+    openEnter(null, 'Check a label photo', '');
+    return readLabel([files[0]], [canvas]);
+  }
+  openEnter(null, 'Check a label photo', '');
+  readLabel(files);
+}
+
+async function readLabel(files, pre = []) {
+  const m = $('ocr-msg'), bar = $('ocr-bar'), n = files.length;
   $('ocr').hidden = false; bar.style.width = '4%';
   m.textContent = 'Reading the label… the first time takes a little longer.';
-  $('b-enter-photo').disabled = true;
-  let worker;
+  $('b-enter-photo').disabled = $('b-enter-upload').disabled = true;
+  let worker, got = 0, step = 0;
+  const label = () => n > 1 ? 'Reading photo ' + (step + 1) + ' of ' + n + '… ' : 'Reading the label… ';
   try {
-    const canvas = await shrink(file);
-    // A barcode in the photo is a bonus: use it if we don't have one yet.
-    if (!current) {
-      try { const det = await getDetector(); const f = await det.detect(canvas); const c = f.map(b => digits(b.rawValue)).find(validBarcode); if (c) { current = c; enterShare = true; } } catch (e) { /* no barcode, fine */ }
-    }
     await loadTesseract();
-    bar.style.width = '15%';
+    bar.style.width = '10%';
     worker = await window.Tesseract.createWorker('eng', 1, {
-      logger: x => { if (x.status === 'recognizing text') { const pct = Math.round(x.progress * 100); bar.style.width = (15 + pct * 0.85) + '%'; m.textContent = 'Reading the label… ' + pct + '%'; } },
+      logger: x => { if (x.status === 'recognizing text') { const pct = Math.round(x.progress * 100); bar.style.width = (10 + (step + x.progress) / n * 90) + '%'; m.textContent = label() + pct + '%'; } },
     });
-    const { data } = await worker.recognize(canvas);
-    let text = (data.text || '').replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
-    const i = text.toLowerCase().indexOf('ingredient');
-    if (i > 0) text = text.slice(i);
+    for (; step < n; step++) {
+      let canvas;
+      try { canvas = pre[step] || await shrink(files[step]); } catch (e) { continue; }
+      // A barcode in the photo is a bonus: use it if we don't have one yet.
+      if (!current) {
+        try { const det = await getDetector(); const f = await det.detect(canvas); const c = f.map(b => digits(b.rawValue)).find(validBarcode); if (c) { current = c; enterShare = true; } } catch (e) { /* no barcode, fine */ }
+      }
+      const { data } = await worker.recognize(canvas);
+      let text = (data.text || '').replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
+      const i = text.toLowerCase().indexOf('ingredient');
+      if (i > 0) text = text.slice(i);
+      if (!text) continue;
+      // If the text was edited since the last photo, keep the edited version as the base.
+      if (photosRead > 0 && $('txt').value !== lastMerged) photoTexts = [$('txt').value];
+      photoTexts.push(text);
+      $('txt').value = lastMerged = photoTexts.length > 1 ? mergeLabels(photoTexts) : text;
+      photosRead++; got++;
+    }
     bar.style.width = '100%';
-    if (!text) { m.textContent = 'Couldn’t find any text. Try a closer, sharper photo in good light, or type the ingredients.'; return; }
-    $('txt').value = text;
-    m.textContent = 'Done. Photo reading isn’t perfect: compare the text with the pack, fix any mistakes, then tap Check.' + (current ? ' It’ll be saved for barcode ' + current + '.' : '');
+    if (!got) { m.textContent = 'Couldn’t find any text. Try a closer, sharper photo in good light, or type the ingredients.'; return; }
+    m.textContent = (got < n ? 'Read ' + got + ' of ' + n + ' photos. ' : photosRead > 1 ? '' : 'Done. ') +
+      (photosRead > 1 ? 'Joined ' + photosRead + ' photos into one list and removed the overlap. ' : '') +
+      'Photo reading isn’t perfect: compare the text with the pack, fix any mistakes, then tap Check.' +
+      (current ? ' It’ll be saved for barcode ' + current + '.' : '');
   } catch (e) {
     m.textContent = (e && e.message) || 'Couldn’t read the photo. Type the ingredients instead.';
   } finally {
-    $('b-enter-photo').disabled = false;
+    $('b-enter-photo').disabled = $('b-enter-upload').disabled = false;
+    photoButtons();
     if (worker) worker.terminate().catch(() => {});
   }
 }
@@ -912,8 +957,16 @@ $('b-fix').onclick = () => {
 };
 $('b-photo').onclick = () => { stopCamera(); openEnter(null, 'Check a label photo', 'Take a clear, close photo of the ingredients panel, in good light.'); $('f-photo').click(); };
 $('b-paste').onclick = () => { stopCamera(); openEnter(null, 'Paste ingredients', ''); setTimeout(() => $('txt').focus(), 250); };
+$('b-upload').onclick = () => { $('f-upload').dataset.from = 'scan'; $('f-upload').click(); };
 $('b-enter-photo').onclick = () => $('f-photo').click();
-$('f-photo').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) readLabel(f); };
+$('b-enter-upload').onclick = () => { $('f-upload').dataset.from = 'enter'; $('f-upload').click(); };
+$('f-photo').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) readLabel([f]); };
+$('f-upload').onchange = e => {
+  const files = [...e.target.files], fromEnter = e.target.dataset.from === 'enter';
+  e.target.value = ''; delete e.target.dataset.from;
+  if (!files.length) return;
+  if (fromEnter) readLabel(files); else uploadPhotos(files);
+};
 $('b-check').onclick = submitEnter;
 $('b-sample').onclick = () => { $('txt').value = SAMPLE; };
 
