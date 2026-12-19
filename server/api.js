@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto
 import { enabled, q } from './db.js';
 import { mailReady, sendLoginEmail } from './mailer.js';
 import { K } from '../js/rules.js';
+import { lookupUsda } from './usda.js';
 
 // Sessions last a year and renew whenever the app is opened, so people rarely sign in again.
 const SESSION_DAYS = 365;
@@ -103,8 +104,9 @@ function cleanProduct(code, p) {
   if (!/^\d{8,14}$/.test(code)) throw httpError(400, 'Bad barcode');
   if (!p || typeof p.text !== 'string' || !p.text.trim()) throw httpError(400, 'Missing ingredients');
   return { code, name: str(p.name, 200), brand: str(p.brand, 120), img: /^https:\/\//.test(p.img || '') ? str(p.img, 500) : '', text: str(p.text, 8000),
-    source: ['off', 'shared'].includes(p.source) ? p.source : 'you', at: Number(p.at) || Date.now(), seen: Number(p.seen) || undefined, star: !!p.star,
-    allergens: strList(p.allergens), traces: strList(p.traces), nonVeg: !!p.nonVeg, foreign: !!p.foreign, photo: !!p.photo };
+    source: ['off', 'usda', 'shared'].includes(p.source) ? p.source : 'you', at: Number(p.at) || Date.now(), seen: Number(p.seen) || undefined, star: !!p.star,
+    allergens: strList(p.allergens), traces: strList(p.traces), nonVeg: !!p.nonVeg, foreign: !!p.foreign, photo: !!p.photo,
+    fdcId: Number.isInteger(p.fdcId) ? p.fdcId : undefined, updated: Number(p.updated) || undefined };
 }
 
 // ------------------------------------------------------------------ sessions
@@ -160,6 +162,19 @@ async function loadData(userId) {
 // ------------------------------------------------------------------ routes
 export async function handleApi(req, res, path) {
   try {
+    // USDA FoodData Central lookup by barcode (public, works without accounts). The API key stays on the server.
+    const um = path.match(/^\/api\/usda\/(\d{8,14})$/);
+    if (um && req.method === 'GET') {
+      if (limited('usda:' + clientIp(req), 300, 60 * 60 * 1000)) return send(res, 429, { error: 'slow_down' });
+      try {
+        const { product } = await lookupUsda(um[1]);
+        return product ? send(res, 200, { product }) : send(res, 404, { error: 'not_found' });
+      } catch (e) {
+        console.error('usda lookup failed', um[1], e.message);
+        return send(res, 502, { error: 'usda_unreachable' });
+      }
+    }
+
     if (!enabled) return send(res, 503, { error: 'accounts_disabled' });
     if (req.method !== 'GET' && !sameOrigin(req)) return send(res, 403, { error: 'bad_origin' });
 
