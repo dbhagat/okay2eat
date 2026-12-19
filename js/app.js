@@ -637,7 +637,8 @@ function shrink(file, max = 2000) {
   return new Promise((ok, no) => {
     const img = new Image(); const u = URL.createObjectURL(file);
     img.onload = () => {
-      const s = Math.min(1, max / Math.max(img.width, img.height));
+      // Small photos are enlarged (up to 2.5x): the text reader needs letters of a decent size.
+      const s = Math.min(2.5, max / Math.max(img.width, img.height));
       const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); ok(c);
     };

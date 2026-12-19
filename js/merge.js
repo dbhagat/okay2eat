@@ -33,8 +33,12 @@ export function items(text) {
     .replace(/[ \t]+/g, ' ').trim();
   const header = HEADER.test(t);
   t = t.replace(HEADER, '');
+  // A bracket a photo read opened but never closed would swallow the rest of the list: ignore brackets then.
+  const open = (t.match(/[([{]/g) || []).length, close = (t.match(/[)\]}]/g) || []).length;
+  const nest = open === close;
   const out = []; let depth = 0, cur = '';
   for (const ch of t) {
+    if (!nest) { if (ch === ',' || ch === ';') { out.push(cur); cur = ''; } else cur += ch; continue; }
     if ('([{'.includes(ch)) depth++;
     if (')]}'.includes(ch)) depth = Math.max(0, depth - 1);
     if ((ch === ',' || ch === ';') && depth === 0) { out.push(cur); cur = ''; } else cur += ch;

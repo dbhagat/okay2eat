@@ -41,3 +41,16 @@ test('cleanList never drops a term the block list looks for', () => {
   assert.match(cleanList('Ingredients: rice, xqzt hing, zzkp', ['asafoetida', 'hing']), /hing/);
   assert.match(cleanList('Ingredients: rice, kalonji', ['kalonji']), /kalonji/);
 });
+
+test('a rough read of a curved label still gives a usable list, without the nutrition footnote', () => {
+  const raw = readFileSync(new URL('./fixtures/curved-label-ocr.txt', import.meta.url), 'utf8');
+  const t = cleanList(trimList(raw));
+  assert.ok(t.length > 40, t);
+  assert.match(t, /DEXTROSE/); assert.match(t, /MILK/); assert.match(t, /WHEAT/);
+  assert.doesNotMatch(t, /calories|daily|serving/i);
+  assert.ok(readability(t).score >= 0.6, 'passes the check gate: ' + t);
+});
+
+test('an unclosed bracket does not swallow the rest of the list', () => {
+  assert.match(cleanList('Ingredients: sugar, wheat flour (wheat, niacin, palm oil, cocoa powder, salt'), /cocoa powder, salt/);
+});
