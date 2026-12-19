@@ -73,6 +73,8 @@ create table if not exists shared_products (
   updated_at timestamptz not null default now(),
   edits      integer not null default 1
 );
+-- true when the text was read from a photo by the app (so it may be incomplete).
+alter table shared_products add column if not exists from_photo boolean not null default false;
 `;
 
 export async function migrate() {
