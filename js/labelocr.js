@@ -96,6 +96,9 @@ export const readable = (text, extra) => { const r = readability(text, extra); r
 // the edges of nearby print; those pieces are dropped, and junk fragments inside an item are trimmed.
 // Anything containing a word the block lists look for is always kept, so no checked term is lost.
 import { items } from './merge.js';
+// Words from nutrition panels and footnotes that sit next to ingredient lists; never part of the list.
+const NOISE = new Set('calories calorie daily value values nutrient nutrients serving servings diet general advice amount per total container percent dv'.split(' '));
+const EDGE = new Set('to for of the a an in and or with from is as by at'.split(' '));
 export function cleanList(text, extra = []) {
   const known = new Set(COMMON);
   for (const t of extra) for (const w of String(t).toLowerCase().split(/[^a-z]+/)) if (w.length > 2) known.add(w);
@@ -104,14 +107,20 @@ export function cleanList(text, extra = []) {
   const keep = [];
   for (let it of list) {
     // Drop junk tokens: short unknown letter-groups and symbol runs. Keep numbers, %, E-numbers and brackets.
-    const toks = it.split(/\s+/).filter(t => {
-      const core = t.replace(/^[(\["']+|[)\]"'.:;!]+$/g, '');
+    const toks = it.split(/\s+/).map(t => t.replace(/^[^a-z0-9(]+/i, '').replace(/[^a-z0-9)%.:,]+$/i, '')).filter(t => {
+      const core = t.replace(/^[^a-z0-9(]+|[^a-z0-9)%]+$/gi, '').replace(/^\(|\)$/g, '');
       if (!core) return /[()[\]]/.test(t);
+      if (NOISE.has(core.toLowerCase())) return false;
       if (isKnown(core)) return true;
-      if (/^e\s?\d{3,4}[a-z]?$/i.test(core) || /^\d+([.,]\d+)?%?$/.test(core)) return true;
-      if (/^[a-z][a-z-]{2,}$/i.test(core) && /[aeiouy]/i.test(core) && !/[a-z][A-Z]/.test(core)) return true; // a plausible word
+      if (/^e\s?\d{3,4}[a-z]?$/i.test(core) || /^\d+([.,]\d+)?%$/.test(core)) return true;
+      // An unknown but plausible word (5+ letters, normal casing, has vowels) is kept: labels use words we don't list.
+      if (/^[a-z][a-z-]{4,}$/i.test(core) && /[aeiouy]/i.test(core) && /^([A-Z]?[a-z-]+|[A-Z-]+)$/.test(core)) return true;
       return false;
     });
+    // Words like "to", "for" or a stray bracket at either end are leftovers from neighbouring text.
+    const edge = t => /^[^a-z]*$/i.test(t) || EDGE.has(t.toLowerCase().replace(/[^a-z]/g, ''));
+    while (toks.length && edge(toks[0]) && !/^\(/.test(toks[0])) toks.shift();
+    while (toks.length && edge(toks[toks.length - 1]) && !/\)[.,:]*$/.test(toks[toks.length - 1]) && !/%/.test(toks[toks.length - 1])) toks.pop();
     it = toks.join(' ').replace(/\(\s*\)/g, '').replace(/\s+([,.)])/g, '$1').trim();
     const words = it.toLowerCase().split(/[^a-z]+/).filter(w => w.length >= 3);
     if (!words.length) continue;
