@@ -543,3 +543,5 @@ html.gate-open body, html.setup-open body { overflow: hidden; }
 .photo-note { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 12px; padding: 12px 14px; border-radius: var(--r); background: var(--surface-2); border: 1px dashed var(--line); font-size: 14px; line-height: 1.4; }
 .photo-note .ic { flex: none; margin-top: 2px; color: var(--care); }
 .note.warn, #ocr-msg.warn { color: var(--no, #c62828); font-weight: 600; }
+.name-edit { display: inline-flex; align-items: center; gap: 6px; padding: 0; margin: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.name-edit .ic { width: 16px; height: 16px; color: var(--mute); flex: none; }

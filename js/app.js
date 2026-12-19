@@ -386,7 +386,9 @@ function showProduct(p, notice, instant) {
     ? 'Not found in the barcode database (Open Food Facts). This result uses Okay2Eat’s own database, from ingredients another user added on ' + day(p.added || p.at) + '.'
     : p.source === 'you' && p.share ? 'Not found in the barcode database (Open Food Facts). This uses the ingredients you added' + (p.sharedOk ? ', which are shared with everyone who scans this barcode.' : '.') : '';
   const known = p.code && products[p.code];
-  $('product').innerHTML = thumb(p) + '<div class="grow"><b>' + esc(p.name || 'Unnamed product') + '</b><small>' +
+  const nameHtml = p.source === 'off' ? '<b>' + esc(p.name || 'Unnamed product') + '</b>'
+    : '<button class="name-edit" id="b-rename" aria-label="Edit product name"><b>' + esc(p.name || 'Add a product name') + '</b>' + icon('edit') + '</button>';
+  $('product').innerHTML = thumb(p) + '<div class="grow">' + nameHtml + '<small>' +
     esc([p.brand, p.code].filter(Boolean).join(' · ')) + '<br>' + src + (notice ? '<br>' + esc(notice) : '') + '</small></div>' +
     (known ? starBtn(!!products[p.code].star) : '') +
     (instant ? '<p class="instant" id="instant-line">' + icon('flash') + '<span>Shown instantly from this phone’s copy. Checking for changes…</span></p>' : '');
@@ -585,7 +587,10 @@ function openEnter(code, title, msg, base, share) {
   // For a barcode nobody has named yet, let people add a name (it's shared along with the ingredients).
   const known = (products[code] && products[code].name) || (base && base.name) || '';
   $('pname').value = known;
-  $('pname-wrap').hidden = !code || !!known;
+  // The name can be edited for anything added by hand or photo; Open Food Facts names come from there.
+  const fromOff = (products[code] && products[code].source === 'off' && products[code].text) || (base && base.source === 'off' && base.text);
+  $('pname-wrap').hidden = !code || !!fromOff;
+  $('pname').placeholder = known ? 'Product name' : 'Product name (optional)';
   openSheet($('enter'));
 }
 
@@ -603,7 +608,7 @@ async function submitEnter() {
   $('enter').close();
   if (current) {
     const old = products[current] || enterProduct || {};
-    const p = { code: current, name: old.name || $('pname').value.trim().slice(0, 120), brand: old.brand || '', img: old.img || '', text, traces: [], allergens: [], nonVeg: false, foreign: false,
+    const p = { code: current, name: ($('pname-wrap').hidden ? old.name : $('pname').value.trim().slice(0, 120)) || old.name || '', brand: old.brand || '', img: old.img || '', text, traces: [], allergens: [], nonVeg: false, foreign: false,
       source: 'you', share: enterShare, photo: photosRead > 0, at: Date.now(), seen: Date.now() };
     products[current] = p; save(); render();
     pushProduct(p);
@@ -1005,6 +1010,11 @@ $('b-stop').onclick = stopCamera;
 $('b-torch').onclick = toggleTorch;
 $('f-code').onsubmit = e => { e.preventDefault(); stopCamera(); $('code').blur(); lookup($('code').value); };
 $('b-again').onclick = () => { closeSheet($('result')); $('code').value = ''; tab('scan'); startCamera(); };
+$('product').addEventListener('click', e => {
+  if (!e.target.closest('#b-rename')) return;
+  $('b-fix').click();
+  setTimeout(() => { $('pname').focus(); $('pname').select(); }, 250);
+});
 $('b-fix').onclick = () => {
   const p = products[current];
   const share = !!p && (p.source === 'shared' || !!p.share);
