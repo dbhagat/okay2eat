@@ -15,7 +15,7 @@ There's a **Saatvik** preset (no onion, garlic, egg, gelatin, meat, fish, shellf
 
 ## No AI
 
-Everything runs on plain rules: synonym lists, E-numbers and "may contain" parsing in [`js/rules.js`](js/rules.js). No AI API is called. The only outside calls are the Open Food Facts lookup (just the barcode number) and, the first time someone uses a label photo, downloading the Tesseract OCR engine from jsDelivr.
+Everything runs on plain rules: synonym lists, E-numbers and "may contain" parsing in [`js/rules.js`](js/rules.js). No AI API is called. The only outside calls are the Open Food Facts and USDA FoodData Central lookups (just the barcode number) and, the first time someone uses a label photo, downloading the Tesseract OCR engine from jsDelivr.
 
 ## Accounts (optional)
 
@@ -25,11 +25,17 @@ With `DATABASE_URL` set, signing in is required on first use (email only, no pas
 
 Security notes: tokens and session ids are stored only as SHA-256 hashes; the cookie is `HttpOnly`, `Secure`, `SameSite=Lax`; write requests must be JSON from the same origin; sign-in emails are limited to 5 per email and 20 per IP per hour; each code allows 5 wrong tries, and code checks are limited to 30 per IP per hour. The email link opens the app, which then POSTs the token, so email link scanners that only fetch the page don't use it up.
 
+### USDA FoodData Central
+
+When Open Food Facts doesn't have a barcode, or has it without an ingredient list, the app asks the server (`GET /api/usda/:barcode`), which searches [USDA FoodData Central](https://fdc.nal.usda.gov)'s branded foods by UPC and returns the newest matching entry that lists ingredients. Leading zeros don't matter (a scanned EAN-13 `0016000275287` matches UPC `016000275287`). The result says it came from the USDA and when the maker last updated it. Hits are cached on the server for a day and misses for six hours.
+
+Set `FDC_API_KEY` to a free key from [api.data.gov](https://api.data.gov/signup/) (1,000 requests an hour). Without it the server uses `DEMO_KEY`, which only allows about 30 lookups an hour for the whole server. The key never reaches the phone. This works with or without accounts.
+
 ### Shared product database
 
-When a barcode isn't in Open Food Facts (or has no ingredient list) and someone types or photographs the ingredients, they're saved to their own history **and** to a shared `shared_products` table. The next person to scan that barcode, signed in or not, gets a result from it, with a note saying it wasn't found in the barcode database and came from Okay2Eat's own database. Lookup order: your own saved entry, then Open Food Facts, then the shared database, then "not found". Anyone can add a barcode that isn't there yet (rate-limited per IP). Changing an existing shared entry with Fix needs sign-in; the latest version wins and `edits` counts the changes. Entries added offline are shared the next time the app is online.
+When a barcode isn't in Open Food Facts (or has no ingredient list) and someone types or photographs the ingredients, they're saved to their own history **and** to a shared `shared_products` table. The next person to scan that barcode, signed in or not, gets a result from it, with a note saying it wasn't found in the barcode database and came from Okay2Eat's own database. Lookup order: your own saved entry, then Open Food Facts, then USDA FoodData Central, then the shared database, then "not found". Anyone can add a barcode that isn't there yet (rate-limited per IP). Changing an existing shared entry with Fix needs sign-in; the latest version wins and `edits` counts the changes. Entries added offline are shared the next time the app is online.
 
-API: `GET /api/shared/:barcode` (public), `POST /api/shared/:barcode` (add; update needs sign-in), `POST /api/auth/request {email}`, `POST /api/auth/code {email, code}`, `POST /api/auth/verify {token}`, `POST /api/auth/logout`, `GET /api/me`, `GET /api/data`, `PUT /api/list {items}`, `PUT /api/products/:barcode`, `DELETE /api/products`.
+API: `GET /api/usda/:barcode` (public), `GET /api/shared/:barcode` (public), `POST /api/shared/:barcode` (add; update needs sign-in), `POST /api/auth/request {email}`, `POST /api/auth/code {email, code}`, `POST /api/auth/verify {token}`, `POST /api/auth/logout`, `GET /api/me`, `GET /api/data`, `PUT /api/list {items}`, `PUT /api/products/:barcode`, `DELETE /api/products`.
 
 ## How it's built
 
@@ -42,7 +48,7 @@ Plain HTML, CSS and ES modules, no build step.
 | `js/rules.js` | Ingredient groups, synonyms, presets and the red/green matcher |
 | `vendor/` | [barcode-detector](https://github.com/Sec-ant/barcode-detector) polyfill + ZXing WebAssembly (MIT), used where the browser has no native `BarcodeDetector` (iPhone Safari, desktop Firefox/Safari) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Installable PWA, works offline for saved products |
-| `server/` | Node server for Railway: static files, accounts API (`api.js`), Postgres schema (`db.js`, created automatically on start), sign-in email (code + link) via Resend (`mailer.js`) |
+| `server/` | Node server for Railway: static files, accounts API (`api.js`), Postgres schema (`db.js`, created automatically on start), sign-in email (code + link) via Resend (`mailer.js`), USDA barcode lookup (`usda.js`) |
 | `tests/` | Matcher tests (`npm test`) |
 
 ## Run locally

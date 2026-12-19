@@ -28,7 +28,7 @@ const TESSERACT = 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesserac
 // ================================================================ state
 const LS = 'okay2eat.v1';
 let list = [];        // [{k:'onion'} | {c:'custom term'}]
-let products = {};    // barcode -> {code,name,brand,img,text,traces,allergens,nonVeg,foreign,source:'off'|'you',at,seen}
+let products = {};    // barcode -> {code,name,brand,img,text,traces,allergens,nonVeg,foreign,source:'off'|'usda'|'shared'|'you',at,seen}
 let prev = null;      // undo snapshot of list
 let current = null;   // barcode being checked or entered (null = no barcode)
 let account = null;   // {email} when signed in
@@ -260,6 +260,20 @@ async function fetchOFF(code) {
   } finally { clearTimeout(to); }
 }
 
+// USDA FoodData Central, through our server (it holds the API key): the maker's ingredient list for many US products.
+// Returns null when USDA doesn't have it or can't be reached.
+async function fetchUSDA(code) {
+  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 12000);
+  try {
+    const r = await fetch('/api/usda/' + code, { credentials: 'same-origin', signal: ctl.signal });
+    if (!r.ok) return null;
+    const { product: u } = await r.json();
+    if (!u || !u.text) return null;
+    return { code, name: u.name || '', brand: u.brand || '', img: '', text: u.text, traces: [], allergens: [], nonVeg: false, foreign: false,
+      source: 'usda', fdcId: u.fdcId || null, updated: Date.parse(u.updated) || null, at: Date.now() };
+  } catch (e) { return null; } finally { clearTimeout(to); }
+}
+
 // Okay2Eat's own shared database: products people added for barcodes Open Food Facts doesn't have.
 async function fetchShared(code) {
   try {
@@ -294,7 +308,15 @@ async function lookup(code, thenRead) {
     showProduct(products[code]);
     return;
   }
-  // Open Food Facts has nothing usable: try the products other Okay2Eat users added.
+  // Open Food Facts has nothing usable: try USDA FoodData Central (US products), then the products other Okay2Eat users added.
+  const usda = await fetchUSDA(code);
+  if (usda) {
+    products[code] = { ...usda, name: usda.name || (res.found && res.product.name) || '', brand: usda.brand || (res.found && res.product.brand) || '',
+      img: (res.found && res.product.img) || '', seen: Date.now() };
+    save(); render();
+    showProduct(products[code]);
+    return;
+  }
   const shared = await fetchShared(code);
   if (shared) {
     products[code] = { ...shared, name: shared.name || (res.found && res.product.name) || '', brand: shared.brand || (res.found && res.product.brand) || '',
@@ -311,7 +333,7 @@ async function lookup(code, thenRead) {
     if (thenRead) thenRead();
     return;
   }
-  const name = res.found && res.product.name ? '“' + res.product.name + '” is in Open Food Facts but has no ingredient list yet.' : 'Barcode ' + code + ' isn’t in Open Food Facts yet.';
+  const name = res.found && res.product.name ? '“' + res.product.name + '” is in Open Food Facts but has no ingredient list yet.' : 'Barcode ' + code + ' isn’t in Open Food Facts or the USDA database yet.';
   openEnter(code, 'Not found yet', name + (thenRead ? ' Reading the ingredients from your photo.' : ' Snap the ingredients or type them in.') + shareHint, res.found ? res.product : null, true);
   if (thenRead) thenRead();
 }
@@ -329,6 +351,10 @@ async function refresh(code) {
     const res = await fetchOFF(code);
     if (res.found && res.product.text) fresh = res.product;
   } catch (e) { instantNote(code, 'Shown from this phone’s copy. Couldn’t check for changes, so look at the pack if it matters.'); return; }
+  if (!fresh && old.source === 'usda') {
+    const us = await fetchUSDA(code);
+    if (us) fresh = { ...us, name: us.name || old.name, brand: us.brand || old.brand, img: old.img };
+  }
   if (!fresh && old.source === 'shared') {
     const sh = await fetchShared(code);
     if (sh) fresh = { ...sh, name: sh.name || old.name, brand: sh.brand || old.brand, img: old.img };
@@ -350,7 +376,7 @@ function check(p) {
   const r = analyse(text, list, { traces: p.traces || [], nonVeg: !!p.nonVeg });
   if (p.foreign) r.notes.push('the ingredients aren’t in English, so some items may be missed');
   // Text people entered or a photo read can be garbled. Never call garbled text safe.
-  if (r.ok && p.source !== 'off' && !clearEnough(p.text, 0.4)) r.unclear = true;
+  if (r.ok && p.source !== 'off' && p.source !== 'usda' && !clearEnough(p.text, 0.4)) r.unclear = true;
   return { text, r };
 }
 
@@ -380,13 +406,16 @@ function showProduct(p, notice, instant) {
   const day = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
   const src = p.source === 'off'
     ? 'From <a href="' + OFF + '/product/' + encodeURIComponent(p.code) + '" target="_blank" rel="noopener">Open Food Facts</a>'
+    : p.source === 'usda' ? 'From <a href="https://fdc.nal.usda.gov/' + (p.fdcId ? 'food-details/' + encodeURIComponent(p.fdcId) + '/nutrients' : '') + '" target="_blank" rel="noopener">USDA FoodData Central</a>'
     : p.source === 'shared' ? 'From the Okay2Eat community database' : 'Ingredients you entered, ' + day(p.at);
   // Say clearly when a result didn't come from the barcode database.
-  const banner = p.source === 'shared'
+  const banner = p.source === 'usda'
+    ? 'Not found in Open Food Facts. This result uses the ingredient list the maker gave the USDA' + (p.updated ? ', last updated ' + day(p.updated) : '') + '.'
+    : p.source === 'shared'
     ? 'Not found in the barcode database (Open Food Facts). This result uses Okay2Eat’s own database, from ingredients another user added on ' + day(p.added || p.at) + '.'
     : p.source === 'you' && p.share ? 'Not found in the barcode database (Open Food Facts). This uses the ingredients you added' + (p.sharedOk ? ', which are shared with everyone who scans this barcode.' : '.') : '';
   const known = p.code && products[p.code];
-  const nameHtml = p.source === 'off' ? '<b>' + esc(p.name || 'Unnamed product') + '</b>'
+  const nameHtml = p.source === 'off' || p.source === 'usda' ? '<b>' + esc(p.name || 'Unnamed product') + '</b>'
     : '<button class="name-edit" id="b-rename" aria-label="Edit product name"><b>' + esc(p.name || 'Add a product name') + '</b>' + icon('edit') + '</button>';
   $('product').innerHTML = thumb(p) + '<div class="grow">' + nameHtml + '<small>' +
     esc([p.brand, p.code].filter(Boolean).join(' · ')) + '<br>' + src + (notice ? '<br>' + esc(notice) : '') + '</small></div>' +
@@ -587,8 +616,9 @@ function openEnter(code, title, msg, base, share) {
   // For a barcode nobody has named yet, let people add a name (it's shared along with the ingredients).
   const known = (products[code] && products[code].name) || (base && base.name) || '';
   $('pname').value = known;
-  // The name can be edited for anything added by hand or photo; Open Food Facts names come from there.
-  const fromOff = (products[code] && products[code].source === 'off' && products[code].text) || (base && base.source === 'off' && base.text);
+  // The name can be edited for anything added by hand or photo; Open Food Facts and USDA names come from there.
+  const fromDb = p => p && (p.source === 'off' || p.source === 'usda') && p.text;
+  const fromOff = fromDb(products[code]) || fromDb(base);
   $('pname-wrap').hidden = !code || !!fromOff;
   $('pname').placeholder = known ? 'Product name' : 'Product name (optional)';
   openSheet($('enter'));
@@ -766,8 +796,8 @@ function renderAccount() {
     $('acct-initial').textContent = account.email.charAt(0).toUpperCase();
   }
   $('privacy').textContent = account
-    ? 'Your list and the ingredients you type in are saved to your account, with a copy on this phone for offline use. Only the barcode number goes to Open Food Facts, and label photos are read on the phone itself.'
-    : 'Your list and history stay on this phone. Only the barcode number goes to Open Food Facts, and label photos are read on the phone itself.';
+    ? 'Your list and the ingredients you type in are saved to your account, with a copy on this phone for offline use. Only the barcode number goes to Open Food Facts and the USDA, and label photos are read on the phone itself.'
+    : 'Your list and history stay on this phone. Only the barcode number goes to Open Food Facts and the USDA, and label photos are read on the phone itself.';
 }
 function syncNote(m) { $('acct-sync').textContent = m; }
 
