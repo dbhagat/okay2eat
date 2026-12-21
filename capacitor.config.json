@@ -1,0 +1,14 @@
+{
+  "appId": "com.dbhagat.okay2eat",
+  "appName": "Okay2Eat",
+  "webDir": "native/www",
+  "server": {
+    "url": "https://okay2eat-production.up.railway.app",
+    "errorPath": "offline.html"
+  },
+  "ios": {
+    "appendUserAgent": "Okay2EatApp/1",
+    "backgroundColor": "#1f2a22",
+    "contentInset": "never"
+  }
+}

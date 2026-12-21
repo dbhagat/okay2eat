@@ -2,6 +2,7 @@ import { K, PRESETS, WHY, label, reasonFor, catches, analyse, highlight, resolve
 import { mergeLabels } from './merge.js';
 import { findListBox, trimList, readability, cleanList } from './labelocr.js';
 import { createSetup, dietsIn, coverMap, ALLERGY_KEYS, EMOJI, short } from './setup.js';
+import { native, canScanNatively, scanNatively, haptic } from './native.js';
 
 // ================================================================ helpers
 const $ = id => document.getElementById(id);
@@ -18,7 +19,11 @@ function toast(m) {
   t.textContent = m; t.classList.add('on');
   clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2400);
 }
-const buzz = ms => { if (navigator.vibrate) navigator.vibrate(ms); };
+// In the iOS app, buzzes become Taptic Engine taps: a pattern means a warning, 40 ms a barcode read, less a small tap.
+const buzz = ms => {
+  if (native && haptic(Array.isArray(ms) ? 'bad' : ms >= 40 ? 'hit' : 'tap')) return;
+  if (navigator.vibrate) navigator.vibrate(ms);
+};
 
 const SAMPLE = 'Ingredients: Wheat flour, sugar, palm oil, whey powder (milk), dextrose, onion powder, salt, raising agents (E500), emulsifier (E471), natural flavouring, gelatine. May contain traces of sesame and nuts.';
 const OFF = 'https://world.openfoodfacts.org';
@@ -159,6 +164,7 @@ function scanMsg(m) { $('scan-msg').textContent = m; }
 
 async function startCamera() {
   if (!list.length) { setup.open(); return; }
+  if (canScanNatively()) { scanWithApp(); return; }
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     scanMsg('The camera needs a secure (https) page. Type the barcode number below instead.'); return;
   }
@@ -184,6 +190,25 @@ async function startCamera() {
   $('b-torch').hidden = !caps.torch; torchOn = false; $('b-torch').setAttribute('aria-pressed', 'false');
   $('scanner').classList.add('live'); $('scanner').classList.remove('hit'); $('scan-live').hidden = false;
   scanning = true; tick();
+}
+
+// iOS app: Apple's barcode reader opens full screen over the app, then hands back the number.
+let nativeOpen = false;
+async function scanWithApp() {
+  if (nativeOpen) return;
+  nativeOpen = true;
+  try {
+    const raw = await scanNatively();
+    if (!raw) return; // cancelled
+    const code = digits(raw);
+    if (!validBarcode(code)) { scanMsg('That wasn’t a food barcode. Try again, or type the number below.'); return; }
+    buzz(40);
+    $('code').value = code;
+    lookup(code);
+  } catch (e) {
+    scanMsg(e && e.denied ? 'Camera access is off for Okay2Eat. Turn it on in Settings › Okay2Eat › Camera, or type the barcode below.'
+      : 'Couldn’t start the camera. Type the barcode below.');
+  } finally { nativeOpen = false; }
 }
 
 function stopCamera() {
