@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Okay2Eat</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f4ee; --ink: #1f2a22; --muted: #5c6b60; --amber: #f2b705; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #141b16; --ink: #eef2ec; --muted: #a3b1a6; } }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 17px/1.45 -apple-system, system-ui, sans-serif; }
+  main { min-height: 100%; display: grid; place-content: center; text-align: center; padding: 24px calc(24px + env(safe-area-inset-right)) 24px calc(24px + env(safe-area-inset-left)); box-sizing: border-box; }
+  h1 { font-size: 22px; margin: 18px 0 6px; }
+  p { color: var(--muted); margin: 0 auto 24px; max-width: 30ch; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 14px; padding: 14px 28px; background: var(--amber); color: #1f2a22; }
+  button:active { transform: scale(.97); }
+</style>
+</head>
+<body>
+<main>
+  <svg width="72" height="72" viewBox="0 0 64 64" aria-hidden="true" style="margin:0 auto"><rect width="64" height="64" rx="14" fill="#f2b705"/><path d="M17 33l10 10 20-22" fill="none" stroke="#1f2a22" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <h1>You're offline</h1>
+  <p>Okay2Eat needs a connection to look products up. Check your signal or Wi-Fi and try again.</p>
+  <button id="retry">Try again</button>
+</main>
+<script>
+  // Shown by the iOS app when the Okay2Eat site can't be reached.
+  const APP = 'https://okay2eat-production.up.railway.app/';
+  const go = () => { location.href = APP; };
+  document.getElementById('retry').addEventListener('click', go);
+  window.addEventListener('online', go);
+</script>
+</body>
+</html>

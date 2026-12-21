@@ -78,6 +78,32 @@ Railway: connect this repo; it runs `npm start`. Environment variables on the ap
 
 Without `DATABASE_URL` the app still works, just without sign-in. Any static host also works for that mode.
 
+## iOS app
+
+`ios/` is a [Capacitor](https://capacitorjs.com) app that opens the live site (`server.url` in `capacitor.config.json`) inside a native iPhone shell. The block list, matching rules, accounts and lookups are the same code as the web app, so a Railway deploy updates the iPhone app too, with no App Store release. Only changes under `ios/`, the Capacitor packages or `capacitor.config.json` need a new build.
+
+What the app adds over the website, all in [`js/native.js`](js/native.js) and only active inside the app:
+
+- **Barcode scanning with Apple's own reader** (Vision, via `@capacitor/barcode-scanner`): full-screen viewfinder with a light button, much faster than the in-browser ZXing reader. In a normal browser the web scanner runs as before.
+- **Taptic feedback** (`@capacitor/haptics`): a tap when a barcode is read, an error buzz on a red result.
+- An offline screen (`native/www/offline.html`) when the site can't be reached.
+
+Label photos still use the photo picker and on-device Tesseract OCR, as on the web. The app's user agent ends in `Okay2EatApp/1`, so server logs can tell it apart from Safari.
+
+### Building
+
+Capacitor 9 needs Node 24 or newer for these commands (the web server itself still runs on Node 18+).
+
+```sh
+npm install
+npm run ios:sync   # after changing capacitor.config.json or the Capacitor packages
+npm run ios:open   # opens Xcode (Mac only)
+```
+
+No Mac needed for TestFlight: **Actions › iOS app › Run workflow** builds and signs on a GitHub-hosted Mac and uploads to TestFlight. It needs four repository secrets, listed at the top of [`.github/workflows/ios.yml`](.github/workflows/ios.yml): your Apple Team ID and an App Store Connect API key (Admin role) with its key ID and issuer ID. Pull requests that touch `ios/` get a quick unsigned simulator build as a check.
+
+Bundle ID: `com.dbhagat.okay2eat` (in `capacitor.config.json` and the Xcode project). It can't change once the app is in App Store Connect.
+
 ## Changing the rules
 
 Add synonyms to the right group in `js/rules.js`: `t` for definite matches (red), `m` for "might come from it" (Extra care), `x` for look-alikes that must not match (e.g. "coconut milk"). Add a test in `tests/rules.test.mjs`, run `npm test`, and bump `VERSION` in `sw.js` so installed phones pick up the change.
