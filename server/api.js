@@ -22,6 +22,15 @@ const codeHash = (email, code) => sha256(email + ':' + code);
 const sameHash = (a, b) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const EMAIL_RE = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[a-z]{2,}$/i;
 
+// App Store review account: Apple's reviewer can't read our sign-in emails, so one fixed address
+// signs in with a fixed 6-digit code instead. Off unless both REVIEW_EMAIL and REVIEW_CODE are set
+// on the server (the code never lives in the repo). It's an ordinary account otherwise.
+const REVIEW_EMAIL = String(process.env.REVIEW_EMAIL || '').trim().toLowerCase();
+const REVIEW_CODE = String(process.env.REVIEW_CODE || '').trim();
+const reviewOn = EMAIL_RE.test(REVIEW_EMAIL) && /^\d{6}$/.test(REVIEW_CODE);
+if ((REVIEW_EMAIL || REVIEW_CODE) && !reviewOn) console.warn('[auth] review login off: REVIEW_EMAIL must be an email and REVIEW_CODE exactly 6 digits');
+const isReviewer = email => reviewOn && email === REVIEW_EMAIL;
+
 // ------------------------------------------------------------------ helpers
 function send(res, status, body, headers = {}) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
@@ -183,8 +192,12 @@ export async function handleApi(req, res, path) {
       const body = await readJson(req);
       const email = String(body.email || '').trim().toLowerCase();
       if (email.length > 254 || !EMAIL_RE.test(email)) return send(res, 400, { error: 'bad_email' });
-      if (!mailReady()) return send(res, 503, { error: 'mail_disabled' });
       const ip = clientIp(req);
+      if (isReviewer(email)) { // no email: the reviewer already has the code
+        if (limited('ip:' + ip, 20, 60 * 60 * 1000)) return send(res, 429, { error: 'slow_down' });
+        return send(res, 200, { ok: true });
+      }
+      if (!mailReady()) return send(res, 503, { error: 'mail_disabled' });
       if (limited('ip:' + ip, 20, 60 * 60 * 1000)) return send(res, 429, { error: 'slow_down' });
       const recent = await q(`select count(*)::int as n from login_tokens where email = $1 and created_at > now() - interval '1 hour'`, [email]);
       if (recent.rows[0].n >= 5) return send(res, 429, { error: 'slow_down' });
@@ -206,6 +219,15 @@ export async function handleApi(req, res, path) {
       const code = String(body.code || '').replace(/\D/g, '');
       if (!EMAIL_RE.test(email) || code.length !== 6) return send(res, 400, { error: 'bad_code' });
       if (limited('code:' + clientIp(req), 30, 60 * 60 * 1000)) return send(res, 429, { error: 'slow_down' });
+      if (isReviewer(email)) {
+        // Fixed code, so cap wrong guesses for this account across all IPs.
+        if (!sameHash(codeHash(email, code), codeHash(email, REVIEW_CODE))) {
+          return send(res, limited('review-wrong', 20, 60 * 60 * 1000) ? 429 : 400, { error: 'bad_code' });
+        }
+        if ((hits.get('review-wrong') || []).filter(t => Date.now() - t < 60 * 60 * 1000).length > 20) return send(res, 429, { error: 'slow_down' });
+        console.log('[auth] review account signed in');
+        return startSession(req, res, email);
+      }
       // Only the newest unused code counts, and each code allows a few wrong guesses.
       const { rows } = await q(
         `select token_hash, code_hash, attempts from login_tokens
