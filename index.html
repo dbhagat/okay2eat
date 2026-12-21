@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Okay2Eat</title>
 <meta name="description" content="Scan a food barcode and see at a glance whether it's okay for you to eat, based on your own list of ingredients you avoid.">
-<meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0e0f0e" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d0c1a" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -14,6 +14,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Okay2Eat">
+<link rel="preload" href="fonts/mona-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
@@ -45,7 +46,7 @@
     <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19a4.5 4.5 0 1 0-1.4-8.8A6 6 0 0 0 4.5 12 3.5 3.5 0 0 0 6 19z"/></symbol>
     <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
     <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
-    <symbol id="i-logo" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="var(--brand)"/><path d="M18 33.5 27.5 43 46.5 22" fill="none" stroke="var(--brand-ink)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-logo" viewBox="0 0 64 64"><rect width="64" height="64" rx="18" fill="var(--ink)"/><path d="M18 33.5 27.5 43 46.5 22" fill="none" stroke="var(--bg)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </defs>
 </svg>
 
@@ -53,7 +54,7 @@
 
 <header class="appbar">
   <div class="appbar-in">
-    <div class="brand"><svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg><span>Okay2Eat</span></div>
+    <div class="brand"><svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg><span>Okay<em>2</em>Eat</span></div>
     <button class="avatar" id="b-avatar" aria-label="Your account and block list"><span id="avatar-txt"></span><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg></button>
   </div>
 </header>
@@ -73,9 +74,11 @@
     <div class="reticle" aria-hidden="true"><span class="c tl"></span><span class="c tr"></span><span class="c bl"></span><span class="c br"></span><span class="beam"></span></div>
 
     <button class="scan-idle" id="b-start">
-      <span class="pulse"><svg class="ic" aria-hidden="true"><use href="#i-scan"/></svg></span>
-      <span class="scan-title">Tap to scan</span>
-      <span class="scan-sub" id="scan-msg">Point your camera at the barcode on the pack.</span>
+      <span class="idle-art" aria-hidden="true"><span class="bars"></span><span class="c tl"></span><span class="c tr"></span><span class="c bl"></span><span class="c br"></span></span>
+      <span class="idle-cta">
+        <span class="idle-txt"><span class="scan-title">Tap to scan</span><span class="scan-sub" id="scan-msg">Point your camera at the barcode on the pack.</span></span>
+        <span class="pulse"><svg class="ic" aria-hidden="true"><use href="#i-scan"/></svg></span>
+      </span>
     </button>
 
     <div class="scan-live" id="scan-live" hidden>
@@ -195,14 +198,18 @@
 <section class="gate" id="gate" hidden aria-labelledby="g-title">
   <div class="gate-in" id="g-email">
     <div class="gate-body">
-      <svg class="gate-logo" aria-hidden="true"><use href="#i-logo"/></svg>
+      <div class="gate-brand"><svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg><span>Okay<em>2</em>Eat</span></div>
+      <div class="gate-art" aria-hidden="true">
+        <span class="pack a"><span class="ph"></span><small>Sea Salt Crisps</small><span class="pill ok"><svg class="ic"><use href="#i-check"/></svg>Okay</span></span>
+        <span class="pack b"><span class="ph"></span><small>Fruit Gummies</small><span class="pill no"><svg class="ic"><use href="#i-x"/></svg>Not okay</span></span>
+      </div>
       <div class="inapp" data-inapp hidden>
         <b>Open Okay2Eat in <span data-inapp-browser>Chrome</span> to stay signed in</b>
         <p>You opened it inside <span data-inapp-name>another app</span>. Its built-in browser forgets your sign-in every time you close it.</p>
         <a class="btn wide-btn" data-inapp-open href="/">Open in <span data-inapp-browser>Chrome</span></a>
         <p class="inapp-alt" data-inapp-alt hidden></p>
       </div>
-      <h1 id="g-title">Know what’s okay to eat, in a scan.</h1>
+      <h1 id="g-title">Know what’s <em>okay</em> to eat, in a scan.</h1>
       <p class="w-lead">Enter your email to sign in. New here? This creates your account. No password.</p>
       <form class="field big" id="f-login" autocomplete="on">
         <svg class="ic lead" aria-hidden="true"><use href="#i-mail"/></svg>
@@ -210,7 +217,7 @@
         <input type="email" id="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required enterkeyhint="go">
       </form>
       <p class="g-msg" id="login-msg" role="status" hidden></p>
-      <ul class="w-sum">
+      <ul class="w-sum plain">
         <li><span class="w-tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span><div>Your list follows you<small>Same list on every phone and browser</small></div></li>
         <li><span class="w-tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span><div>Sign in once<small>You stay signed in on this phone</small></div></li>
       </ul>
@@ -243,8 +250,8 @@
 <!-- ======================= RESULT SHEET ======================= -->
 <dialog class="sheet" id="result" aria-labelledby="v-title">
   <div class="sheet-body">
+    <span class="grab" aria-hidden="true"></span>
     <div class="verdict" id="verdict" tabindex="-1" autofocus>
-      <span class="grab" aria-hidden="true"></span>
       <button class="round glass close" data-close aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
       <div class="v-ic"><svg class="ic" id="v-icon"><use href="#i-ok"/></svg></div>
       <h2 id="v-title"></h2>
