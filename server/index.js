@@ -11,7 +11,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PORT = Number(process.env.PORT) || 8080;
 
 // Only these folders/files are served; nothing else in the repo is exposed.
-const PUBLIC = ['index.html', 'manifest.webmanifest', 'sw.js', 'css', 'js', 'icons', 'vendor'];
+const PUBLIC = ['index.html', 'manifest.webmanifest', 'sw.js', 'css', 'js', 'icons', 'vendor', 'fonts'];
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -23,6 +23,7 @@ const TYPES = {
   '.png': 'image/png',
   '.ico': 'image/x-icon',
   '.wasm': 'application/wasm',
+  '.woff2': 'font/woff2',
   '.txt': 'text/plain; charset=utf-8',
 };
 
@@ -54,7 +55,7 @@ const server = createServer(async (req, res) => {
       'Content-Type': TYPES[extname(file)] || 'application/octet-stream',
       'Content-Length': info.size,
       // App code and the service worker must update promptly; vendored libraries rarely change.
-      'Cache-Control': top === 'vendor' || top === 'icons' ? 'public, max-age=604800' : 'no-cache',
+      'Cache-Control': top === 'vendor' || top === 'icons' || top === 'fonts' ? 'public, max-age=604800' : 'no-cache',
     };
     if (req.method === 'HEAD') { res.writeHead(200, headers); res.end(); return; }
     if (req.method !== 'GET') { res.writeHead(405, { Allow: 'GET, HEAD' }); res.end(); return; }

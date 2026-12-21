@@ -155,7 +155,7 @@ export function createSetup(app) {
 
   function dietStep() {
     return '<p class="w-kick"><svg class="ic"><use href="#i-shield"/></svg>Set up your list. About a minute.</p>' +
-      '<h1 id="w-title" tabindex="-1">Do you follow a way of eating?</h1><p class="w-lead">Optional. Pick any that fit.</p>' +
+      '<h1 id="w-title" tabindex="-1">Do you follow a <em>way of eating</em>?</h1><p class="w-lead">Optional. Pick any that fit.</p>' +
       DIET_GROUPS.map(g => '<h2 class="w-gh">' + esc(g.l) + '</h2>' + g.ids.map(id => {
         const p = preset(id), on = sel.diets.has(id);
         return '<div class="w-card-wrap"><button class="w-card' + (on ? ' on' : '') + '" data-diet="' + id + '" aria-pressed="' + on + '"><span class="w-emo">' + EMOJI[id] + '</span>' +
@@ -178,7 +178,7 @@ export function createSetup(app) {
       const on = keys.length > 0 && keys.every(k => sel.allergens.has(k));
       return '<button class="w-quick' + (on ? ' on' : '') + '" data-quick="' + id + '" aria-pressed="' + on + '"><b>' + esc(p.l) + '</b><small>' + (id === 'top9' ? 'US top 9' : 'Adds gluten, celery, mustard…') + '</small></button>';
     }).join('');
-    return '<h1 id="w-title" tabindex="-1">Any food allergies?</h1><p class="w-lead">Tap all that apply. We catch their other names too, like tahini for sesame.</p>' +
+    return '<h1 id="w-title" tabindex="-1">Any food <em>allergies</em>?</h1><p class="w-lead">Tap all that apply. We catch their other names too, like tahini for sesame.</p>' +
       '<div class="w-quicks">' + quick + '</div>' +
       '<div class="w-own-top">' + addBox('Add your own, e.g. kiwi', true) + '</div>' +
       allergyGrid(cov) +
@@ -191,7 +191,7 @@ export function createSetup(app) {
     const more = ks.slice(1, 3).map(x => short(x) + ' (' + NOTES[x].slice(0, 2).map(n => term(n[0])).join(', ') + '…)');
     const rest = ks.length - 1 - more.length;
     return '<div class="w-center"><div class="w-badge">' + EMOJI[k] + '</div>' +
-      '<h1 id="w-title" tabindex="-1">Other names<br>for ' + esc(short(k)) + '</h1>' +
+      '<h1 id="w-title" tabindex="-1">Other names<br>for <em>' + esc(short(k)) + '</em></h1>' +
       '<p class="w-lead">Labels use all of these. You don’t need to remember them. We do.</p></div>' +
       '<ul class="w-names">' + rows + '</ul>' +
       '<p class="w-plus">' + (more.length ? 'Plus ' + esc(more.join(' and ')) + (rest > 0 ? ' and ' + rest + ' more' : '') + '.<br>' : '') + 'All checked on every scan.</p>';
@@ -205,7 +205,7 @@ export function createSetup(app) {
       return '<button class="w-chip' + (on ? ' on' : '') + '" data-ex="' + k + '" aria-pressed="' + on + '">' + EMOJI[k] + ' ' + esc(short(k)) + '</button>';
     }).join('');
     const names = [...sel.diets].map(id => preset(id).l);
-    return '<h1 id="w-title" tabindex="-1">Anything else you skip?</h1><p class="w-lead">Single items, on top of what you picked.</p>' +
+    return '<h1 id="w-title" tabindex="-1">Anything else you <em>skip</em>?</h1><p class="w-lead">Single items, on top of what you picked.</p>' +
       '<div class="w-chips">' + chips + '</div>' +
       (names.length ? '<p class="w-note">Ticked ones are already covered by ' + esc(names.join(' and ')) + '. Tap one to see why.</p>' : '') +
       addBox('Something else, e.g. palm oil', false);
@@ -236,7 +236,7 @@ export function createSetup(app) {
       return '<div class="w-center"><div class="w-ring"><svg class="ic"><use href="#i-shield"/></svg></div><h1 id="w-title" tabindex="-1">Nothing picked yet</h1>' +
         '<p class="w-lead">Okay2Eat checks labels against your list, so it needs at least one thing to look for. Go back and pick a way of eating, an allergy, or anything else you skip.</p></div>';
     }
-    return '<div class="w-center"><div class="w-ring"><svg class="ic"><use href="#i-shield"/></svg></div><h1 id="w-title" tabindex="-1">Your list is ready</h1></div>' +
+    return '<div class="w-center"><div class="w-ring"><svg class="ic"><use href="#i-shield"/></svg></div><h1 id="w-title" tabindex="-1">Your list is <em>ready</em></h1></div>' +
       '<ul class="w-sum">' +
       row('', 'Blocking ' + list.length + ' item' + (list.length === 1 ? '' : 's'), sub) +
       row('', 'Catching hidden names too', ex.length ? 'Like ' + ex.join(' and ') : 'Including E numbers and other spellings') +
