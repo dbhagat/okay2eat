@@ -2,7 +2,7 @@ import { K, PRESETS, WHY, label, reasonFor, catches, analyse, highlight, resolve
 import { mergeLabels } from './merge.js';
 import { findListBox, trimList, readability, cleanList } from './labelocr.js';
 import { createSetup, dietsIn, coverMap, ALLERGY_KEYS, EMOJI, short } from './setup.js';
-import { native, canScanNatively, scanNatively, haptic } from './native.js';
+import { native, platform, canScanNatively, scanNatively, haptic, onBackButton } from './native.js';
 
 // ================================================================ helpers
 const $ = id => document.getElementById(id);
@@ -19,7 +19,7 @@ function toast(m) {
   t.textContent = m; t.classList.add('on');
   clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2400);
 }
-// In the iOS app, buzzes become Taptic Engine taps: a pattern means a warning, 40 ms a barcode read, less a small tap.
+// In the phone apps, buzzes go through the native haptics plugin: a pattern means a warning, 40 ms a barcode read, less a small tap.
 const buzz = ms => {
   if (native && haptic(Array.isArray(ms) ? 'bad' : ms >= 40 ? 'hit' : 'tap')) return;
   if (navigator.vibrate) navigator.vibrate(ms);
@@ -192,7 +192,7 @@ async function startCamera() {
   scanning = true; tick();
 }
 
-// iOS app: Apple's barcode reader opens full screen over the app, then hands back the number.
+// Phone apps: the phone's own barcode reader opens full screen over the app, then hands back the number.
 let nativeOpen = false;
 async function scanWithApp() {
   if (nativeOpen) return;
@@ -206,7 +206,8 @@ async function scanWithApp() {
     $('code').value = code;
     lookup(code);
   } catch (e) {
-    scanMsg(e && e.denied ? 'Camera access is off for Okay2Eat. Turn it on in Settings › Okay2Eat › Camera, or type the barcode below.'
+    scanMsg(e && e.denied ? 'Camera access is off for Okay2Eat. Turn it on in ' +
+        (platform === 'android' ? 'Settings › Apps › Okay2Eat › Permissions' : 'Settings › Okay2Eat › Camera') + ', or type the barcode below.'
       : 'Couldn’t start the camera. Type the barcode below.');
   } finally { nativeOpen = false; }
 }
@@ -1206,6 +1207,7 @@ $('b-forget').onclick = () => { products = {}; save(); render(); renderHistory()
 // On Android that's usually a WebView whose cookies and storage are thrown away when it closes,
 // so people get signed out every time. Spot it and offer to reopen the page in the real browser.
 function inAppBrowser() {
+  if (native) return null; // our own Android app is a WebView too, but keeps its storage
   const ua = navigator.userAgent || '';
   const android = /Android/i.test(ua), ios = /iPhone|iPad|iPod/i.test(ua);
   const name = /WhatsApp/i.test(ua) ? 'WhatsApp' : /Instagram/i.test(ua) ? 'Instagram' : /FBAN|FBAV|FB_IAB/i.test(ua) ? 'Facebook'
@@ -1242,6 +1244,7 @@ function showInAppHelp() {
 }
 showInAppHelp();
 
+
 const setup = createSetup({
   getList: () => list,
   setList: l => { snapshot(); list = l; save(); render(); },
@@ -1265,3 +1268,17 @@ if (qs && list.length) { $('code').value = digits(qs); lookup(qs); }
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
+
+// Android app: back closes the top sheet, then steps back through setup, then returns to Scan.
+onBackButton(() => {
+  const d = [...document.querySelectorAll('dialog[open]')].pop();
+  if (d) { if (d.dispatchEvent(new Event('cancel', { cancelable: true }))) d.close(); return true; }
+  if (setup.isOpen()) {
+    const b = $('setup').querySelector('.round[data-w="back"]');
+    if (b) { b.click(); return true; }
+    if (list.length) { setup.close(); return true; }
+    return false;
+  }
+  if (currentTab !== 'scan') { tab('scan'); return true; }
+  return false;
+});

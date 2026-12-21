@@ -98,11 +98,27 @@ Capacitor 9 needs Node 24 or newer for these commands (the web server itself sti
 npm install
 npm run ios:sync   # after changing capacitor.config.json or the Capacitor packages
 npm run ios:open   # opens Xcode (Mac only)
+npm run android:sync
 ```
 
 No Mac needed for TestFlight: **Actions › iOS app › Run workflow** builds and signs on a GitHub-hosted Mac and uploads to TestFlight. It needs four repository secrets, listed at the top of [`.github/workflows/ios.yml`](.github/workflows/ios.yml): your Apple Team ID and an App Store Connect API key (Admin role) with its key ID and issuer ID. Pull requests that touch `ios/` get a quick unsigned simulator build as a check.
 
 Bundle ID: `com.dbhagat.okay2eat` (in `capacitor.config.json` and the Xcode project). It can't change once the app is in App Store Connect.
+
+## Android app
+
+`android/` is the same Capacitor app for Android, built from the same config and the same `js/native.js`. It opens the live site too, so a Railway deploy updates it without a Play Store release. Inside the Android app:
+
+- **Barcode scanning with Google's ML Kit** (same `@capacitor/barcode-scanner` plugin, `scanningLibrary: 'mlkit'`).
+- **Haptics** through the same plugin as iOS.
+- **Back button / back gesture** (`@capacitor/app`): closes the open sheet, steps back through setup, returns to Scan, and only then sends the app to the background.
+- The "open this in Chrome" banner for in-app browsers stays hidden, since the app's own WebView keeps its storage.
+
+Icon and launch screen are vector drawables drawn from `icons/icon.svg` (`android/app/src/main/res/drawable`), portrait only, minimum Android 8.0.
+
+No Android Studio needed: **Actions › Android app › Run workflow** builds a signed `.apk` (install straight onto a phone) and `.aab` (upload to Google Play) and attaches both to the run. It needs four repository secrets for the upload keystore, listed at the top of [`.github/workflows/android.yml`](.github/workflows/android.yml). Pull requests that touch `android/` get a debug APK build as a check. With Android Studio: `npx cap sync android && npx cap open android`.
+
+Application ID: `com.dbhagat.okay2eat`, which can't change once the app is on Google Play.
 
 ## Changing the rules
 
