@@ -1,0 +1,128 @@
+# Builds the Okay2Eat Android app on a GitHub-hosted Linux machine. No Android Studio needed.
+#
+# - On pull requests that touch the app: a debug APK, to check it still builds. It's attached to the run
+#   (Summary > Artifacts) and can be installed on a phone for a quick look.
+# - Run by hand (Actions > Android app > Run workflow): a signed release build, as
+#     okay2eat-<version>.apk  to install straight onto a phone, and
+#     okay2eat-<version>.aab  to upload to Google Play (Play Console > Test and release).
+#
+# The release build needs these repository secrets (Settings > Secrets and variables > Actions):
+#   ANDROID_KEYSTORE_B64          the upload keystore (.jks), base64-encoded on one line
+#   ANDROID_KEYSTORE_PASSWORD     its store password
+#   ANDROID_KEY_ALIAS             the key's alias inside it
+#   ANDROID_KEY_PASSWORD          the key's password
+# Keep a copy of the keystore somewhere safe. Google Play App Signing holds the real app key, so a lost
+# upload key can be reset in Play Console, but phones that sideloaded the APK need the same key to update.
+name: Android app
+
+on:
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'capacitor.config.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version shown in Google Play (e.g. 1.0)'
+        required: true
+        default: '1.0'
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci
+      - run: npx cap sync android
+      - name: Build a debug APK
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: okay2eat-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+
+  release:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci
+      - run: npx cap sync android
+
+      - name: Check secrets
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=""
+          for v in ANDROID_KEYSTORE_B64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do [ -n "${!v}" ] || missing="$missing $v"; done
+          if [ -n "$missing" ]; then echo "::error::Missing repository secrets:$missing (see the top of .github/workflows/android.yml)"; exit 1; fi
+
+      - name: Write the keystore
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          chmod 600 "$RUNNER_TEMP/upload.jks"
+
+      - name: Build the signed APK and bundle
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/upload.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          # Version code = this workflow's run number, so every build is higher than the last.
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+          ANDROID_VERSION_NAME: ${{ inputs.version }}
+        run: ./gradlew --no-daemon assembleRelease bundleRelease
+
+      - name: Name the files
+        run: |
+          mkdir out
+          cp android/app/build/outputs/apk/release/app-release.apk "out/okay2eat-${{ inputs.version }}.apk"
+          cp android/app/build/outputs/bundle/release/app-release.aab "out/okay2eat-${{ inputs.version }}.aab"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: okay2eat-${{ inputs.version }}-build-${{ github.run_number }}
+          path: out/
+          retention-days: 30
+      - run: |
+          echo "Built version ${{ inputs.version }} (code ${{ github.run_number }}). Download it under Artifacts below:" >> "$GITHUB_STEP_SUMMARY"
+          echo "the .apk installs straight onto a phone, the .aab is for Google Play." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.jks"

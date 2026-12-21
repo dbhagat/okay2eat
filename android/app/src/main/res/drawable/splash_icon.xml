@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- icons/icon.svg as a vector, for the launch screen on Android 8 to 11. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp" android:height="96dp"
+    android:viewportWidth="64" android:viewportHeight="64">
+    <path android:pathData="M14,0h36a14,14 0 0 1 14,14v36a14,14 0 0 1 -14,14h-36a14,14 0 0 1 -14,-14v-36a14,14 0 0 1 14,-14z"
+        android:fillColor="#F2B705" />
+    <path android:pathData="M17,33l10,10 20,-22"
+        android:strokeColor="#1F2A22" android:strokeWidth="7"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>
