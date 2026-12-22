@@ -1,4 +1,5 @@
-import { K, PRESETS, WHY, label, reasonFor, catches, analyse, highlight, resolveItem, validBarcode } from './rules.js';
+import { ES } from './terms-es.js';
+import { isSpanish, K, PRESETS, WHY, label, reasonFor, catches, analyse, highlight, resolveItem, validBarcode } from './rules.js';
 import { mergeLabels } from './merge.js';
 import { findListBox, trimList, readability, cleanList } from './labelocr.js';
 import { createSetup, dietsIn, coverMap, ALLERGY_KEYS, EMOJI, short } from './setup.js';
@@ -399,14 +400,16 @@ async function refresh(code) {
 function check(p) {
   const text = p.text + (p.allergens && p.allergens.length ? '\nAllergens: ' + p.allergens.join(', ') : '');
   const r = analyse(text, list, { traces: p.traces || [], nonVeg: !!p.nonVeg });
-  if (p.foreign) r.notes.push('the ingredients aren’t in English, so some items may be missed');
-  // Text people entered or a photo read can be garbled. Never call garbled text safe.
-  if (r.ok && p.source !== 'off' && p.source !== 'usda' && !clearEnough(p.text, 0.4)) r.unclear = true;
+  // Okay2Eat checks English and Spanish. Garbled text, or a language it can't check, is never called safe.
+  const es = isSpanish(p.text);
+  if (p.foreign && !es) r.notes.push('the ingredients aren’t in English, so some items may be missed');
+  const fromDb = p.source === 'off' || p.source === 'usda';
+  if (r.ok && (!fromDb || (p.foreign && !es)) && !clearEnough(p.text, 0.4)) r.unclear = true;
   return { text, r };
 }
 
 // Words we know: common label words plus every term the block lists look for and the user's own items.
-const knownTerms = () => [...Object.values(K).flatMap(k => [...(k.t || []), ...(k.m || []), ...(k.x || [])]), ...list.map(it => it.c || '')];
+const knownTerms = () => [...[...Object.values(K), ...Object.values(ES)].flatMap(k => [...(k.t || []), ...(k.m || []), ...(k.x || [])]), ...list.map(it => it.c || '')];
 function clearEnough(text, min) {
   const q = readability(text, knownTerms());
   return q.words >= 2 && q.score >= min;
@@ -504,7 +507,7 @@ function renderVerdict(r) {
     v.className = 'verdict no';
     $('v-icon').innerHTML = '<use href="#i-ban"/>';
     $('v-title').textContent = 'Can’t confirm it’s okay';
-    $('v-why').textContent = 'The ingredient text is unclear or not in English. Tap Fix to retake the photo or type the list.';
+    $('v-why').textContent = 'The ingredient text is unclear, or in a language Okay2Eat can’t check yet (it checks English and Spanish). Tap Fix to retake the photo or type the list.';
     $('care').hidden = true;
     buzz([30, 60, 30]);
     return;
@@ -656,7 +659,7 @@ async function submitEnter() {
   // Text from a photo must read as an English ingredient list before it's checked or shared.
   if (photosRead > 0 && !clearEnough(text, 0.6)) {
     const m = $('ocr-msg'); $('ocr').hidden = false;
-    m.textContent = 'This doesn’t read as a clear English ingredient list, so Okay2Eat can’t say it’s safe. Retake a close photo of just the English ingredients, or correct the text, then tap Check.';
+    m.textContent = 'This doesn’t read as a clear ingredient list in English or Spanish, so Okay2Eat can’t say it’s safe. Retake a close, sharp photo of just the ingredients, or correct the text, then tap Check.';
     m.classList.add('warn'); buzz([30, 60, 30]);
     return;
   }
@@ -740,7 +743,21 @@ async function readOne(worker, canvas) {
   for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) lines.push(l);
   const whole = trimList(data.text);
   const box = findListBox(lines, canvas.width, canvas.height);
-  if (!box) return cleanList(whole, knownTerms());
+  // A Spanish list is read again with the Spanish text reader (accents, ñ). The first pass is English.
+  const spanish = box ? box.lang === 'es' : isSpanish(whole);
+  if (spanish) await worker.reinitialize('spa');
+  try {
+    if (!box) {
+      if (!spanish) return cleanList(whole, knownTerms());
+      const again = trimList((await worker.recognize(canvas)).data.text);
+      return cleanList(readability(again, knownTerms()).score >= readability(whole, knownTerms()).score ? again : whole, knownTerms());
+    }
+    return await readBox(worker, canvas, box, whole);
+  } finally {
+    if (spanish) await worker.reinitialize('eng');
+  }
+}
+async function readBox(worker, canvas, box, whole) {
   const s = Math.min(2, 2400 / box.width);
   const crop = document.createElement('canvas');
   crop.width = Math.round(box.width * s); crop.height = Math.round(box.height * s);
@@ -749,7 +766,7 @@ async function readOne(worker, canvas) {
   await worker.setParameters({ tessedit_pageseg_mode: '4' }); // one column of text
   const second = trimList((await worker.recognize(crop)).data.text);
   // Keep whichever reading looks more like an ingredient list.
-  return cleanList(readability(second).score >= readability(whole).score ? second : whole, knownTerms());
+  return cleanList(readability(second, knownTerms()).score >= readability(whole, knownTerms()).score ? second : whole, knownTerms());
 }
 
 async function readLabel(files, pre = []) {
@@ -781,7 +798,7 @@ async function readLabel(files, pre = []) {
       photosRead++; got++;
     }
     bar.style.width = '100%';
-    if (!got) { m.textContent = 'Couldn’t find an English ingredient list in this photo. Try a close, sharp photo of just the English ingredients, or type them.'; m.classList.add('warn'); return; }
+    if (!got) { m.textContent = 'Couldn’t find an ingredient list in this photo. Try a close, sharp photo of just the ingredients, or type them.'; m.classList.add('warn'); return; }
     m.textContent = (got < n ? 'Read ' + got + ' of ' + n + ' photos. ' : photosRead > 1 ? '' : 'Done. ') +
       (photosRead > 1 ? 'Joined ' + photosRead + ' photos into one list and removed the overlap. ' : '') +
       'Photo reading isn’t perfect: compare the text with the pack, fix any mistakes, then tap Check.' +

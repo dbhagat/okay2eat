@@ -31,7 +31,8 @@ export function items(text) {
     .replace(/-\s*\n\s*/g, '')          // a word broken across lines
     .replace(/\s*\n\s*/g, ' ')          // other line breaks are just spaces
     .replace(/[ \t]+/g, ' ').trim();
-  const header = HEADER.test(t);
+  const hm = t.match(HEADER);
+  const header = hm ? (/^\s*ingredientes?/i.test(hm[0]) ? 'Ingredientes: ' : 'Ingredients: ') : '';
   t = t.replace(HEADER, '');
   // A bracket a photo read opened but never closed would swallow the rest of the list: ignore brackets then.
   const open = (t.match(/[([{]/g) || []).length, close = (t.match(/[)\]}]/g) || []).length;
@@ -79,7 +80,7 @@ function join(a, b, k) {
 export function mergeLabels(texts) {
   const parts = texts.map(items).filter(p => p.list.length);
   if (!parts.length) return '';
-  const header = parts.some(p => p.header);
+  const header = (parts.find(p => p.header) || {}).header || '';
   let chunks = parts.map(p => p.list);
   // Greedily join the pair with the biggest overlap, in whichever order fits, until none overlap.
   for (;;) {
@@ -101,5 +102,5 @@ export function mergeLabels(texts) {
     if (seen.has(n)) continue;
     seen.add(n); list.push(it);
   }
-  return (header ? 'Ingredients: ' : '') + list.join(', ') + '.';
+  return header + list.join(', ') + '.';
 }

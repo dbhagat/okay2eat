@@ -1,3 +1,4 @@
+import { ES, ES_TRACE } from './terms-es.js';
 // Okay2Eat ingredient knowledge and matching.
 // Ported from the "Ingredient check" prototype.
 //
@@ -109,13 +110,32 @@ export const label = it => (it.k ? K[it.k].l : it.c);
 // ---------- matching ----------
 const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-export const norm = s => ' ' + String(s).toLowerCase()
+// Accents are ignored everywhere in matching: "azúcar" = "azucar", "jamón" = "jamon".
+const deacc = s => String(s).normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+
+export const norm = s => ' ' + deacc(String(s).toLowerCase())
   .replace(/_/g, ' ')                                   // Open Food Facts marks allergens as _milk_
   .replace(/\be[\s\-–]?(\d{3,4}[a-z]?)\b/g, 'e$1')       // "E 441" / "E-441" -> "e441"
   .replace(/[‘’]/g, "'")
   .replace(/\s+/g, ' ') + ' ';
 
-const rx = t => new RegExp('(^|[^a-z0-9])(' + escRe(t) + ')(?=[^a-z0-9]|$)', 'gi');
+const rx = t => new RegExp('(^|[^a-z0-9])(' + escRe(deacc(t.toLowerCase())) + ')(?=[^a-z0-9]|$)', 'gi');
+
+// Spanish labels: Spanish names for every group are checked too (js/terms-es.js). Only when the text
+// reads as Spanish, so a short Spanish word can't misfire inside an English label.
+const ES_WORDS = new Set('de del y con sin la el los las en para ingredientes ingrediente azucar harina aceite leche sal agua contiene puede trazas grasa vegetal natural naturales colorante emulsionante emulsionantes conservante acido'.split(' '));
+const ES_ONLY = new Set('de del y con sin los las ingredientes azucar harina aceite leche contiene puede trazas'.split(' '));
+export function isSpanish(text) {
+  const w = norm(text).split(/[^a-z]+/).filter(Boolean);
+  const only = w.filter(x => ES_ONLY.has(x)).length;
+  return only >= 2 && w.filter(x => ES_WORDS.has(x)).length / Math.max(1, w.length) >= 0.12;
+}
+const ES_TRACE_RE = new RegExp(ES_TRACE);
+const merge = (k, es) => {
+  const d = K[k]; if (!es || !ES[k]) return d;
+  const e = ES[k];
+  return { t: [...d.t, ...(e.t || [])], m: [...(d.m || []), ...(e.m || [])], x: [...(d.x || []), ...(e.x || [])] };
+};
 
 function blank(s, phrases) {
   for (const p of phrases || []) s = s.replace(rx(p), (m, a, b) => a + ' '.repeat(b.length));
@@ -142,13 +162,16 @@ const TRACE_RE = /may contain|may also contain|traces? of|produced in a (factory
  */
 export function analyse(text, list, extra = {}) {
   const all = norm(text);
-  const cut = all.search(TRACE_RE);
+  const es = isSpanish(text);
+  const cuts = [all.search(TRACE_RE), es ? all.search(ES_TRACE_RE) : -1].filter(i => i >= 0);
+  const cut = cuts.length ? Math.min(...cuts) : -1;
   const main = cut >= 0 ? all.slice(0, cut) : all;
   const trace = (cut >= 0 ? all.slice(cut) : '') + norm((extra.traces || []).join(', '));
   const res = [];
   for (const it of list) {
     if (it.k) {
-      const d = K[it.k]; if (!d) continue;
+      if (!K[it.k]) continue;
+      const d = merge(it.k, es);
       const a = blank(main, d.x), b = blank(trace, d.x);
       const def = find(a, d.t);
       const mb = find(a, d.m || []).filter(t => !def.includes(t));
@@ -171,6 +194,7 @@ export function analyse(text, list, extra = {}) {
 }
 
 /** Wrap matched terms in <mark>. `escape` must HTML-escape a string. */
+const ACC = { a: '[aáà]', e: '[eéè]', i: '[iíï]', o: '[oóò]', u: '[uúü]', n: '[nñ]' };
 export function highlight(text, res, escape) {
   const red = new Set(), mb = new Set();
   for (const r of res) {
@@ -184,10 +208,10 @@ export function highlight(text, res, escape) {
     .sort((a, b) => b[0].length - a[0].length);
   if (!terms.length) return h;
   const big = new RegExp('(^|[^a-z0-9])(' + terms.map(([t]) =>
-    escRe(escape(t)).replace(/ /g, '[\\s_]+').replace(/^e(\d)/, 'e[\\s\\-–]?$1')).join('|') + ')(?=[^a-z0-9]|$)', 'gi');
+    escRe(escape(t)).replace(/ /g, '[\\s_]+').replace(/^e(\d)/, 'e[\\s\\-–]?$1').replace(/[aeioun]/g, c => ACC[c])).join('|') + ')(?=[^a-z0-9áéíóúüñ]|$)', 'gi');
   return h.replace(big, (m, a, b) => {
-    const lo = b.toLowerCase().replace(/[\s\-–_]/g, '');
-    const hit = terms.find(([t]) => escape(t).replace(/[\s\-–]/g, '') === lo);
+    const lo = deacc(b.toLowerCase()).replace(/[\s\-–_]/g, '');
+    const hit = terms.find(([t]) => deacc(escape(t)).replace(/[\s\-–]/g, '') === lo);
     return a + '<mark' + (hit && hit[1] ? ' class="m"' : '') + '>' + b + '</mark>';
   });
 }
