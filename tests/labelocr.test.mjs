@@ -54,3 +54,11 @@ test('a rough read of a curved label still gives a usable list, without the nutr
 test('an unclosed bracket does not swallow the rest of the list', () => {
   assert.match(cleanList('Ingredients: sugar, wheat flour (wheat, niacin, palm oil, cocoa powder, salt'), /cocoa powder, salt/);
 });
+
+test('a Spanish list is kept, with its own heading, and the nutrition table is left out', () => {
+  const raw = 'CHOCOLATE 65%\nINGREDIENTES: CHOCOLATE 65% (PASTA DE CACAO, AZÚCAR,\nMANTECA DE CACAO) Y NIBS DE CACAO NACIONAL ARRIBA.\nTABLA NUTRICIONAL:\nPESO TOTAL: 100,00 G 25,00 G\nCALORÍAS 413,90 KCAL';
+  const t = cleanList(trimList(raw));
+  assert.match(t, /^Ingredientes: CHOCOLATE 65% \(PASTA DE CACAO, AZÚCAR, MANTECA DE CACAO\)/);
+  assert.doesNotMatch(t, /TABLA|CALOR|PESO/);
+  assert.ok(readability(t).score >= 0.6, t);
+});

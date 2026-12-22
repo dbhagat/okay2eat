@@ -4,8 +4,10 @@
 // Reading the whole photo mixes all of that together line by line. So after a first read we find the
 // English "INGREDIENTS" heading, work out the column it sits in, and read just that box again.
 
-const STOP = /\b(keep (cool|refrigerated|frozen|in|away|out)|store (in|at|below|refrigerated)|storage|made in|manufactured|distributed|packed (by|in|for)|produced (by|in|for)|imported by|best before|use by|nutrition|net w(t|eight)|serving size)\b/i;
-const HEAD = /^ingredients?\b/i;
+const STOP = /\b(tabla nutricional|informaci[oó]n nutricional|valor(es)? nutricional(es)?|cons[eé]rv(ar|ese)|mant[eé]n(gase|er) en|(fabricado|elaborado|envasado|distribuido|importado|producido) por|consumir preferentemente|fecha de (caducidad|vencimiento|elaboraci[oó]n)|peso neto|contenido neto|hecho en|registro sanitario|keep (cool|refrigerated|frozen|in|away|out)|store (in|at|below|refrigerated)|storage|made in|manufactured|distributed|packed (by|in|for)|produced (by|in|for)|imported by|best before|use by|nutrition|net w(t|eight)|serving size)\b/i;
+// English or Spanish heading. On bilingual packs the English one wins (most block-list names are English).
+const HEAD = /^(ingredients?|ingredientes?)\b/i;
+const HEAD_EN = /^ingredients?\b/i;
 
 // lines: Tesseract lines ({ bbox, words: [{ text, bbox, confidence }] }) in image pixels.
 // Returns { left, top, width, height } around the English ingredient list, or null.
@@ -13,14 +15,16 @@ export function findListBox(lines, imgW, imgH) {
   const all = lines.filter(l => l.words && l.words.length).slice().sort((a, b) => a.bbox.y0 - b.bbox.y0);
   let anchor = null, aLine = null;
   for (const l of all) for (const w of l.words) {
-    if (HEAD.test(w.text) && w.confidence >= 50 && (!anchor || w.confidence > anchor.confidence)) { anchor = w; aLine = l; }
+    if (!HEAD.test(w.text) || w.confidence < 50) continue;
+    const score = w.confidence + (HEAD_EN.test(w.text) ? 100 : 0);
+    if (!anchor || score > anchor.score) { anchor = { ...w, score }; aLine = l; anchor.ref = w; }
   }
   if (!anchor) return null;
   const h = Math.max(8, anchor.bbox.y1 - anchor.bbox.y0);
   const gap = 2.2 * h;
   // The run of words around the heading, split where a wide gap (another column) starts.
   const words = aLine.words.slice().sort((a, b) => a.bbox.x0 - b.bbox.x0);
-  let i = words.indexOf(anchor), a = i, b = i;
+  let i = words.indexOf(anchor.ref), a = i, b = i;
   while (a > 0 && words[a].bbox.x0 - words[a - 1].bbox.x1 < gap && words[a - 1].confidence >= 50) a--;
   while (b < words.length - 1 && words[b + 1].bbox.x0 - words[b].bbox.x1 < gap) b++;
   let left = words[a].bbox.x0, right = words[b].bbox.x1, top = aLine.bbox.y0, bottom = Math.max(...words.slice(a, b + 1).map(w => w.bbox.y1));
@@ -42,13 +46,14 @@ export function findListBox(lines, imgW, imgH) {
   }
   const pad = Math.round(h * 0.6);
   const x = Math.max(0, left - pad), y = Math.max(0, top - pad);
-  return { left: x, top: y, width: Math.min(imgW, right + pad) - x, height: Math.min(imgH, bottom + pad) - y };
+  return { left: x, top: y, width: Math.min(imgW, right + pad) - x, height: Math.min(imgH, bottom + pad) - y,
+    lang: HEAD_EN.test(anchor.text) ? 'en' : 'es' };
 }
 
 // Keep the list itself: from the English heading to where storage/maker details start.
 export function trimList(text) {
   let t = String(text || '').replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
-  const m = t.match(/\bingredients?\b/i);
+  const m = t.match(/\bingredients?\b/i) || t.match(/\bingredientes?\b/i);
   if (m && m.index > 0) t = t.slice(m.index);
   const s = t.slice(12).search(STOP);
   if (s >= 0) t = t.slice(0, 12 + s);
@@ -78,12 +83,34 @@ const COMMON = ('ingredient ingredients contains contain may traces trace of and
   'asafoetida hing curry masala gram besan semolina noodles pasta durum bread crumbs rusk biscuit cereal puffed roasted toasted fried ' +
   'baked cooked salted smoked fermented hydrolysed hydrolyzed hydrolysed textured yeast added including sauce paste puree pulp ' +
   'pieces flakes chips crisps oleoresin regulator regulators acidity firming anticaking anti caking humectant glazing sweetener sweeteners ' +
-  'source sources contains milk facility produced processed handles same equipment also traces').split(/\s+/);
+  'source sources contains milk facility produced processed handles same equipment also traces ' +
+  // Spanish (written without accents; matching ignores them)
+  'ingredientes ingrediente contiene contener puede pueden trazas traza de del y e o con sin la el los las en para por un una ' +
+  'harina trigo arroz maiz avena cebada centeno almidon modificado azucar azucares panela jarabe glucosa fructosa dextrosa maltodextrina ' +
+  'malta miel melaza sal marina agua aceite aceites girasol palma palmiste oliva colza canola soja soya coco vegetal vegetales margarina ' +
+  'grasa grasas hidrogenada hidrogenado parcialmente mantequilla manteca leche suero nata crema queso desnatada entera polvo deshidratada ' +
+  'deshidratado natural naturales artificial artificiales aroma aromas saborizante saborizantes sabor extracto extractos especia especias ' +
+  'hierbas pimenton pimienta negra blanca colorante colorantes caramelo curcuma achiote carotenos acido citrico lactico ascorbico acetico ' +
+  'malico sodio potasio calcio magnesio hierro zinc bicarbonato carbonato fosfato fosfatos difosfato cloruro sulfato nitrito benzoato ' +
+  'sorbato lecitina lecitinas emulsionante emulsionantes emulgente emulgentes estabilizante estabilizantes espesante espesantes goma gomas ' +
+  'xantana guar garrofin pectina agar carragenano gelatina gasificante gasificantes impulsor levadura levaduras conservante conservantes ' +
+  'conservador conservadores antioxidante antioxidantes tocoferoles vitamina vitaminas niacina tiamina riboflavina folico mononitrato ' +
+  'enriquecida enriquecido fortificada integral integrales grano granos cacao chocolate pasta nibs vainilla vainillina canela nuez moscada ' +
+  'jengibre ajo cebolla pimiento tomate tomates patata patatas papa papas guisantes judias frijoles lentejas garbanzos frutos secos ' +
+  'cascara almendra almendras avellana avellanas nueces cacahuete cacahuetes mani anacardo anacardos pistacho pistachos sesamo semillas ' +
+  'semilla mostaza apio altramuz huevo huevos clara yema pescado marisco mariscos crustaceos moluscos gluten organico organica ' +
+  'concentrado zumo jugo fruta frutas manzana limon naranja fresa uva pasas cafe te proteina proteinas aislado fibra inulina sucralosa ' +
+  'aspartamo acesulfamo estevia sorbitol glicerol glicerina mono digliceridos acidos grasos esteres cultivos enzimas cuajo carne cerdo ' +
+  'pollo ternera vacuno res jamon tocino atun vinagre vino alcohol champinon champinones setas hongos zanahoria espinaca remolacha ' +
+  'cilantro comino oregano perejil romero tomillo laurel hoja hojas salsa pure pulpa trozos copos tostado tostada frito frita horneado ' +
+  'salado ahumado fermentado hidrolizada hidrolizado texturizada anadido anadida incluye nacional arriba elaborado procesa planta misma ' +
+  'mismo equipo tambien').split(/\s+/);
+const deacc = s => String(s).normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
 
 export function readability(text, extra = []) {
   const known = new Set(COMMON);
-  for (const t of extra) for (const w of String(t).toLowerCase().split(/[^a-z]+/)) if (w.length > 2) known.add(w);
-  const toks = String(text || '').toLowerCase().replace(/\be\s?(\d{3,4}[a-z]?)\b/g, ' ').split(/[^a-z]+/).filter(w => w.length >= 3);
+  for (const t of extra) for (const w of deacc(String(t).toLowerCase()).split(/[^a-z]+/)) if (w.length > 2) known.add(w);
+  const toks = deacc(String(text || '').toLowerCase()).replace(/\be\s?(\d{3,4}[a-z]?)\b/g, ' ').split(/[^a-z]+/).filter(w => w.length >= 3);
   if (!toks.length) return { score: 0, words: 0 };
   const stem = w => w.replace(/(es|s)$/, '');
   const hit = toks.filter(w => known.has(w) || known.has(stem(w))).length;
@@ -97,36 +124,37 @@ export const readable = (text, extra) => { const r = readability(text, extra); r
 // Anything containing a word the block lists look for is always kept, so no checked term is lost.
 import { items } from './merge.js';
 // Words from nutrition panels and footnotes that sit next to ingredient lists; never part of the list.
-const NOISE = new Set('calories calorie daily value values nutrient nutrients serving servings diet general advice amount per total container percent dv'.split(' '));
-const EDGE = new Set('to for of the a an in and or with from is as by at'.split(' '));
+const NOISE = new Set(('calories calorie daily value values nutrient nutrients serving servings diet general advice amount per total container percent dv ' +
+  'calorias kcal porcion porciones racion raciones nutricional nutricionales tabla carbohidratos diario diaria').split(' '));
+const EDGE = new Set('to for of the a an in and or with from is as by at de del y e o con en la el los las por para un una'.split(' '));
 export function cleanList(text, extra = []) {
   const known = new Set(COMMON);
-  for (const t of extra) for (const w of String(t).toLowerCase().split(/[^a-z]+/)) if (w.length > 2) known.add(w);
-  const isKnown = w => { w = w.toLowerCase().replace(/[^a-z]/g, ''); return w.length > 1 && (known.has(w) || known.has(w.replace(/(es|s)$/, ''))); };
+  for (const t of extra) for (const w of deacc(String(t).toLowerCase()).split(/[^a-z]+/)) if (w.length > 2) known.add(w);
+  const isKnown = w => { w = deacc(w.toLowerCase()).replace(/[^a-z]/g, ''); return w.length > 1 && (known.has(w) || known.has(w.replace(/(es|s)$/, ''))); };
   const { header, list } = items(text);
   const keep = [];
   for (let it of list) {
     // Drop junk tokens: short unknown letter-groups and symbol runs. Keep numbers, %, E-numbers and brackets.
-    const toks = it.split(/\s+/).map(t => t.replace(/^[^a-z0-9(]+/i, '').replace(/[^a-z0-9)%.:,]+$/i, '')).filter(t => {
-      const core = t.replace(/^[^a-z0-9(]+|[^a-z0-9)%]+$/gi, '').replace(/^\(|\)$/g, '');
+    const toks = it.split(/\s+/).map(t => t.replace(/^[^\p{L}0-9(]+/u, '').replace(/[^\p{L}0-9)%.:,]+$/u, '')).filter(t => {
+      const core = t.replace(/^[^\p{L}0-9(]+|[^\p{L}0-9)%]+$/gu, '').replace(/^\(|\)$/g, '');
       if (!core) return /[()[\]]/.test(t);
-      if (NOISE.has(core.toLowerCase())) return false;
+      if (NOISE.has(deacc(core.toLowerCase()))) return false;
       if (isKnown(core)) return true;
       if (/^e\s?\d{3,4}[a-z]?$/i.test(core) || /^\d+([.,]\d+)?%$/.test(core)) return true;
       // An unknown but plausible word (5+ letters, normal casing, has vowels) is kept: labels use words we don't list.
-      if (/^[a-z][a-z-]{4,}$/i.test(core) && /[aeiouy]/i.test(core) && /^([A-Z]?[a-z-]+|[A-Z-]+)$/.test(core)) return true;
+      if (/^\p{L}[\p{L}-]{4,}$/u.test(core) && /[aeiouy]/i.test(deacc(core)) && /^(\p{Lu}?[\p{Ll}-]+|[\p{Lu}-]+)$/u.test(core)) return true;
       return false;
     });
     // Words like "to", "for" or a stray bracket at either end are leftovers from neighbouring text.
-    const edge = t => /^[^a-z]*$/i.test(t) || EDGE.has(t.toLowerCase().replace(/[^a-z]/g, ''));
+    const edge = t => /^[^\p{L}]*$/u.test(t) || EDGE.has(deacc(t.toLowerCase()).replace(/[^a-z]/g, ''));
     while (toks.length && edge(toks[0]) && !/^\(/.test(toks[0])) toks.shift();
     while (toks.length && edge(toks[toks.length - 1]) && !/\)[.,:]*$/.test(toks[toks.length - 1]) && !/%/.test(toks[toks.length - 1])) toks.pop();
     it = toks.join(' ').replace(/\(\s*\)/g, '').replace(/\s+([,.)])/g, '$1').trim();
-    const words = it.toLowerCase().split(/[^a-z]+/).filter(w => w.length >= 3);
+    const words = deacc(it.toLowerCase()).split(/[^a-z]+/).filter(w => w.length >= 3);
     if (!words.length) continue;
     const hits = words.filter(isKnown).length;
     if (hits && hits / words.length >= 0.5) keep.push(it);
   }
   if (!keep.length) return '';
-  return (header ? 'Ingredients: ' : '') + keep.join(', ') + '.';
+  return header + keep.join(', ') + '.';
 }
