@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { K, PRESETS } from '../js/rules.js';
-import { NOTES, EMOJI, ALLERGY_KEYS, EXTRA_KEYS, DIET_IDS, fromList, toList, dietsIn } from '../js/setup.js';
+import { NOTES, EMOJI, ALLERGY_KEYS, EXTRA_KEYS, DIET_IDS, fromList, toList, dietsIn, short, otherNames } from '../js/setup.js';
 
 test('every "other name" shown in setup is a real rule term', () => {
   for (const [k, rows] of Object.entries(NOTES)) {
@@ -40,4 +40,13 @@ test('dropping a way of eating drops the items only it added', () => {
 test('Jain list shows as Jain only, not also Vegetarian', () => {
   const jain = PRESETS.find(p => p.id === 'jain').k.map(k => ({ k }));
   assert.deepEqual(dietsIn(jain), ['jain']);
+});
+
+test('asafoetida is shown with both its English and Hindi names', () => {
+  assert.equal(short('asafoetida'), 'Asafoetida (hing)');
+});
+
+test('every group with notes still has a name to show beyond its own label', () => {
+  for (const k of Object.keys(NOTES)) assert.ok(otherNames(k).length, k);
+  assert.equal(otherNames('asafoetida')[0], 'ferula');
 });
