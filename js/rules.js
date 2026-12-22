@@ -267,7 +267,7 @@ export const WHY = {
   alcohol: 'Alcoholic drinks and anything made or cooked with them, such as wine, rum, beer or mirin.',
   onion: 'Onion and its family: shallots, leeks, chives, spring onion. Often hidden in “seasoning” or “spices”.',
   garlic: 'Garlic in any form, often hidden in “seasoning” or “spices”.',
-  asafoetida: 'Hing: a strong-smelling resin from the ferula plant, used in Indian cooking in place of onion and garlic. Often mixed with wheat flour.',
+  asafoetida: 'Asafoetida, or hing in Hindi: a strong-smelling resin from the ferula plant, used in Indian cooking in place of onion and garlic. Often mixed with wheat flour.',
   roots: 'Vegetables that grow underground: potato, carrot, beetroot, radish, ginger.',
   mushroom: 'Mushrooms and other fungi, including mycoprotein (Quorn).',
 };
@@ -281,7 +281,7 @@ export const REASONS = {
     _: 'Saatvik food is pure vegetarian.',
     onion: 'Onion is considered tamasic (dulling) and rajasic (overstimulating), so it is left out of saatvik food and food offered to God.',
     garlic: 'Garlic is considered tamasic and rajasic, so it is left out of saatvik food and food offered to God.',
-    asafoetida: 'Strictly saatvik kitchens leave out hing along with onion and garlic.',
+    asafoetida: 'Strictly saatvik kitchens leave out asafoetida (hing) along with onion and garlic.',
     egg: 'Eggs are not vegetarian in the saatvik tradition.',
     gelatin: 'Made from animal bones and skin, so it isn’t vegetarian.',
     meat: NONVEG_WHY, pork: NONVEG_WHY, beef: NONVEG_WHY, fish: NONVEG_WHY, shellfish: NONVEG_WHY,

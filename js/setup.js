@@ -21,7 +21,7 @@ export const EMOJI = {
 };
 
 // Short names for the allergy grid and chips (the full labels live in rules.js).
-const SHORT = { milk: 'Milk / dairy', treenut: 'Tree nuts', shellfish: 'Shellfish', sulphite: 'Sulphites', asafoetida: 'Hing', roots: 'Root veg',
+const SHORT = { milk: 'Milk / dairy', treenut: 'Tree nuts', shellfish: 'Shellfish', sulphite: 'Sulphites', roots: 'Root veg',
   meat: 'Meat & poultry', carmine: 'Carmine', cysteine: 'L-cysteine', rennet: 'Animal rennet', bonechar: 'Bone phosphate', honey: 'Honey', mushroom: 'Mushroom' };
 export const short = k => SHORT[k] || K[k].l;
 
@@ -58,6 +58,8 @@ export const NOTES = {
   bonechar: [['e542', 'bone phosphate']],
 };
 const term = t => /^e\d/.test(t) ? t.toUpperCase() : t.charAt(0).toUpperCase() + t.slice(1);
+// Names from NOTES that the short name doesn't already show ("Asafoetida (hing)" shows hing).
+export const otherNames = k => NOTES[k].map(([t]) => t).filter(t => !short(k).toLowerCase().includes(t));
 
 // ---------------------------------------------------------------- list <-> selection
 const preset = id => PRESETS.find(p => p.id === id);
@@ -188,7 +190,7 @@ export function createSetup(app) {
   function namesStep() {
     const ks = nameKeys(), k = ks[0];
     const rows = NOTES[k].slice(0, 5).map(([t, d]) => '<li><b>' + esc(term(t)) + '</b><span>' + esc(d) + '</span></li>').join('');
-    const more = ks.slice(1, 3).map(x => short(x) + ' (' + NOTES[x].slice(0, 2).map(n => term(n[0])).join(', ') + '…)');
+    const more = ks.slice(1, 3).map(x => short(x) + ' (' + otherNames(x).slice(0, 2).map(term).join(', ') + '…)');
     const rest = ks.length - 1 - more.length;
     return '<div class="w-center"><div class="w-badge">' + EMOJI[k] + '</div>' +
       '<h1 id="w-title" tabindex="-1">Other names<br>for <em>' + esc(short(k)) + '</em></h1>' +
@@ -230,7 +232,7 @@ export function createSetup(app) {
     const dietTxt = diets.map(p => p.l + '’s ' + p.k.length).join(', ');
     const sub = [what, dietTxt].filter(Boolean).join(singles.length ? ' and ' : '');
     const ex = [...new Set([...ALLERGY_KEYS.filter(k => sel.allergens.has(k)), ...sel.extras, ...[...sel.diets].flatMap(id => preset(id).k)])]
-      .filter(k => NOTES[k]).slice(0, 2).map(k => term(NOTES[k][0][0]) + ' for ' + short(k).toLowerCase());
+      .filter(k => NOTES[k]).slice(0, 2).map(k => term(otherNames(k)[0]) + ' for ' + short(k).toLowerCase());
     const row = (cls, title, small) => '<li class="' + cls + '">' + tick + '<div>' + esc(title) + (small ? '<small>' + esc(small) + '</small>' : '') + '</div></li>';
     if (!list.length) {
       return '<div class="w-center"><div class="w-ring"><svg class="ic"><use href="#i-shield"/></svg></div><h1 id="w-title" tabindex="-1">Nothing picked yet</h1>' +
