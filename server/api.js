@@ -114,7 +114,7 @@ function cleanProduct(code, p) {
   if (!p || typeof p.text !== 'string' || !p.text.trim()) throw httpError(400, 'Missing ingredients');
   return { code, name: str(p.name, 200), brand: str(p.brand, 120), img: /^https:\/\//.test(p.img || '') ? str(p.img, 500) : '', text: str(p.text, 8000),
     source: ['off', 'usda', 'shared'].includes(p.source) ? p.source : 'you', at: Number(p.at) || Date.now(), seen: Number(p.seen) || undefined, star: !!p.star,
-    allergens: strList(p.allergens), traces: strList(p.traces), nonVeg: !!p.nonVeg, foreign: !!p.foreign, photo: !!p.photo,
+    allergens: strList(p.allergens), traces: strList(p.traces), nonVeg: !!p.nonVeg, foreign: !!p.foreign, photo: !!p.photo, unread: strList(p.unread),
     fdcId: Number.isInteger(p.fdcId) ? p.fdcId : undefined, updated: Number(p.updated) || undefined };
 }
 

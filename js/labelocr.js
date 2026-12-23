@@ -83,6 +83,12 @@ const COMMON = ('ingredient ingredients contains contain may traces trace of and
   'asafoetida hing curry masala gram besan semolina noodles pasta durum bread crumbs rusk biscuit cereal puffed roasted toasted fried ' +
   'baked cooked salted smoked fermented hydrolysed hydrolyzed hydrolysed textured yeast added including sauce paste puree pulp ' +
   'pieces flakes chips crisps oleoresin regulator regulators acidity firming anticaking anti caking humectant glazing sweetener sweeteners ' +
+  'jalapeno jalapenos habanero serrano poblano chipotle chile chiles tomatillo tomatillos avocado mango papaya cherry cherries berry berries blueberry ' +
+  'raspberry cranberry blackberry pumpkin squash zucchini cucumber cucumbers lettuce broccoli cauliflower kale radish turnip parsnip cilantro ' +
+  'horseradish capers pickle pickles pickled relish salsa ketchup distilled diced crushed sliced roasted peeled strips fresh pure raw unsweetened ' +
+  'sweetened filtered purified hominy masa tapioca cassava quinoa millet sorghum psyllium arrowroot erythritol allulose monk lime limes batter ' +
+  'dill sage tarragon marjoram anise allspice cayenne ancho guajillo saffron sumac fenugreek lemongrass chicory peach peaches pear pears plum plums ' +
+  'prune prunes grape grapes apricot apricots pineapple banana mince minced chopped grated tamarind crumb sulfates sulphates ' +
   'source sources contains milk facility produced processed handles same equipment also traces ' +
   // Spanish (written without accents; matching ignores them)
   'ingredientes ingrediente contiene contener puede pueden trazas traza de del y e o con sin la el los las en para por un una ' +
@@ -127,12 +133,80 @@ import { items } from './merge.js';
 const NOISE = new Set(('calories calorie daily value values nutrient nutrients serving servings diet general advice amount per total container percent dv ' +
   'calorias kcal porcion porciones racion raciones nutricional nutricionales tabla carbohidratos diario diaria').split(' '));
 const EDGE = new Set('to for of the a an in and or with from is as by at de del y e o con en la el los las por para un una'.split(' '));
-export function cleanList(text, extra = []) {
+const plain = w => deacc(String(w).toLowerCase()).replace(/[^a-z]/g, '');
+function vocabulary(extra) {
   const known = new Set(COMMON);
   for (const t of extra) for (const w of deacc(String(t).toLowerCase()).split(/[^a-z]+/)) if (w.length > 2) known.add(w);
-  const isKnown = w => { w = deacc(w.toLowerCase()).replace(/[^a-z]/g, ''); return w.length > 1 && (known.has(w) || known.has(w.replace(/(es|s)$/, ''))); };
+  return w => { w = plain(w); return w.length > 1 && (known.has(w) || known.has(w.replace(/s$/, '')) || known.has(w.replace(/es$/, ''))); };
+}
+
+// ---------- misread words ----------
+// A photo read often gets one letter wrong: "0nion", "ONlON", "Onian". Left alone, such a word matches
+// nothing and the blocked item is missed. So a word we don't know that is one slip away from a blocked
+// ingredient's name is corrected to that name. Words we do know ("batter", next to "butter") are left alone.
+const LOOKALIKE = { 0: 'o', 1: 'i', l: 'i', '|': 'i', '!': 'i', 5: 's', $: 's', 8: 'b' };
+const fold = w => deacc(String(w).toLowerCase()).replace(/[01l|!5$8]/g, c => LOOKALIKE[c]).replace(/rn/g, 'm').replace(/vv/g, 'w').replace(/[^a-z]/g, '');
+// Everyday words one letter away from a blocked name. They are real words, not misreads.
+const REAL = new Set(('batter batters buttered butters better bitter bitters buster cutter gutter putter utter creamy creamed cram dream scream ' +
+  'milky malted cheesy cheesed eggy meaty fishy salty beefy money honey homey phone wheel wheels what cheat union unions wider rider side cinder older colder ' +
+  'river liver silver sliver deliver live lived lives liter litre liver lever over allow hallow shallow callow animal aluminum brand brands branded brandy ' +
+  'button buttons cards curbs curls cured cures custody chile chiles chime chimes chine hive hives calves chides drawn brawn pawn grill grilled drill thrill frill ' +
+  'both froth booth class classes claims clamp clamps clans clean clear claws loose moose noose gross casing casings case cashed clamour small nail nails snack snacks ' +
+  'shine spine twine swing shall penne bonne thicken thickens sulfate sulfates sulphate sulphates sulfide sulfides sulphide sulphides bisulfate bisulfide ' +
+  'spec specs peck speak speaks spent split spell smelt spilt pelt salon saloon cherry sherry berry merry ferry dash dashes dashy gray grave grape grapes grab halve halved halves ' +
+  'barely parley barley bailey carton cartons baron beacon bason weeks leaks leads seeks shoot sextant sultan shimmed temper tempered tamarind lactase lactone ' +
+  'buttery nutter damson daily daisy fairy hairy drum dipping dropping ripping cracking honed holey stallion scullion sail stall squad tulip mutter truffled mustardy heat beats eats seats meets means mats tailor zinger dinger winger glutes kill trill proline methanol ovine whisk whisks turnkey pander panther mallow fallow gamut carbine balers ' +
+  'lipase ligase collage collages caseic cassia cooling mobster equip quid quit poller pollen parrot parrots carat carats garrot thinner ringer finger singer linger ' +
+  'glued glute aider hider alder adder elder').split(' '));
+
+function oneSlip(a, b) {
+  if (a === b) return true;
+  const d = a.length - b.length;
+  if (Math.abs(d) > 1) return false;
+  let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  return d === 0 ? a.slice(i + 1) === b.slice(i + 1) : d > 0 ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+}
+
+// terms: the names that turn a result red. extra: other words we know.
+export function repair(text, terms = [], extra = []) {
+  const isKnown = vocabulary([...extra, ...terms]);
+  const real = w => isKnown(w) || REAL.has(plain(w));
+  const names = [...new Set(terms.map(t => deacc(String(t).toLowerCase())).filter(t => /^[a-z]{4,}$/.test(t)))];
+  const byFold = new Map(names.map(n => [fold(n), n]));
+  const fix = w => {
+    if (/^\d+$/.test(w)) return null;
+    const f = fold(w);
+    if (byFold.has(f)) return byFold.get(f);
+    if (plain(w).length < 4) return null;
+    return names.find(n => n.length >= 5 && oneSlip(f, fold(n))) || null;
+  };
+  const cased = (w, n) => { const l = w.replace(/[^\p{L}]/gu, ''); return /^\p{Lu}*l?\p{Lu}+$/u.test(l) && /\p{Lu}{2}/u.test(l) ? n.toUpperCase() : /^\p{Lu}/u.test(l) ? n[0].toUpperCase() + n.slice(1) : n; };
+  // A name split in two ("ON ION"): neither half means anything alone.
+  let t = String(text || '').replace(/(?<![\p{L}\d])(\p{L}{2,})[ \n-]+(?=(\p{L}{2,})(?![\p{L}\d]))/gu, (m, a, b) =>
+    !(real(a) && a.length > 2) && !(real(b) && b.length > 2) && names.includes(plain(a + b)) && a.length + b.length >= 5 ? a : m);
+  t = t.replace(/[\p{L}\d|!$]+/gu, w => {
+    const core = w.replace(/^[|!$]+|[|!$]+$/g, '');
+    if (core.length < 4 || (!/[\d|!$]/.test(core) && real(core))) return w;
+    const n = fix(core);
+    if (n) return w.replace(core, () => cased(core, n));
+    // Two names run together ("OnionJalapeno").
+    const low = plain(core);
+    if (low.length === core.length) for (const k of names) {
+      if (k.length < 5) continue;
+      if (low.startsWith(k) && low.length - k.length >= 4 && real(low.slice(k.length))) return core.slice(0, k.length) + ', ' + core.slice(k.length);
+      if (low.endsWith(k) && low.length - k.length >= 4 && real(low.slice(0, -k.length))) return core.slice(0, -k.length) + ', ' + core.slice(-k.length);
+    }
+    return w;
+  });
+  return t;
+}
+
+// Returns the readable list, plus the pieces that were left out but could have been an ingredient.
+export function cleanParts(text, extra = []) {
+  const isKnown = vocabulary(extra);
   const { header, list } = items(text);
-  const keep = [];
+  const keep = [], unread = [];
+  const lost = s => { for (const w of String(s).match(/\p{L}[\p{L}\d]{2,}/gu) || []) if (!isKnown(w) && !NOISE.has(plain(w)) && !EDGE.has(plain(w)) && !unread.includes(w)) unread.push(w); };
   for (let it of list) {
     // Drop junk tokens: short unknown letter-groups and symbol runs. Keep numbers, %, E-numbers and brackets.
     const toks = it.split(/\s+/).map(t => t.replace(/^[^\p{L}0-9(]+/u, '').replace(/[^\p{L}0-9)%.:,]+$/u, '')).filter(t => {
@@ -143,6 +217,7 @@ export function cleanList(text, extra = []) {
       if (/^e\s?\d{3,4}[a-z]?$/i.test(core) || /^\d+([.,]\d+)?%$/.test(core)) return true;
       // An unknown but plausible word (5+ letters, normal casing, has vowels) is kept: labels use words we don't list.
       if (/^\p{L}[\p{L}-]{4,}$/u.test(core) && /[aeiouy]/i.test(deacc(core)) && /^(\p{Lu}?[\p{Ll}-]+|[\p{Lu}-]+)$/u.test(core)) return true;
+      lost(core);
       return false;
     });
     // Words like "to", "for" or a stray bracket at either end are leftovers from neighbouring text.
@@ -154,7 +229,31 @@ export function cleanList(text, extra = []) {
     if (!words.length) continue;
     const hits = words.filter(isKnown).length;
     if (hits && hits / words.length >= 0.5) keep.push(it);
+    else lost(it);
   }
-  if (!keep.length) return '';
-  return header + keep.join(', ') + '.';
+  return { text: keep.length ? header + keep.join(', ') + '.' : '', unread };
 }
+export const cleanList = (text, extra = []) => cleanParts(text, extra).text;
+
+// Two readings of one label (the whole photo, then just the list, enlarged) become one list.
+// The clearer reading wins, but a reading that stops half way is also "clear": the fuller one is used
+// unless it is much rougher, and a blocked name seen in only one of them is always carried over.
+export function bestReading(second, whole, terms = [], extra = []) {
+  const known = [...extra, ...terms];
+  const read = t => { const fixed = repair(t, terms, extra), q = readability(fixed, known); return { t: fixed, q, hits: Math.round(q.score * q.words) }; };
+  const a = read(second), b = read(whole);
+  const fuller = (x, y) => x.hits > y.hits * 1.15 && x.q.score >= y.q.score - 0.25 && x.q.score >= 0.6;
+  let [pick, other] = a.q.score >= b.q.score ? [a, b] : [b, a];
+  if (fuller(other, pick)) [pick, other] = [other, pick];
+  const out = cleanParts(pick.t, known);
+  if (out.text && other.q.score >= 0.6) {
+    const has = (t, w) => new RegExp('(^|[^a-z])' + w + '(es|s)?([^a-z]|$)').test(deacc(t.toLowerCase()));
+    const names = [...new Set(terms.map(t => deacc(String(t).toLowerCase())).filter(t => /^[a-z]{4,}$/.test(t)))];
+    // Put before any "may contain" sentence would be guesswork, so they go first in the list.
+    const missed = names.filter(n => has(other.t, n) && !has(out.text, n) && !has(out.text, n.replace(/(es|s)$/, '')));
+    const add = missed.filter(n => !missed.some(m => m !== n && n.replace(/(es|s)$/, '') === m));
+    if (add.length) out.text = out.text.replace(/^(Ingredient(e)?s: )?/, m => m + add.join(', ') + ', ');
+  }
+  return out;
+}
+
