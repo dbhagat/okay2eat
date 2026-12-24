@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { findListBox, trimList, readability, cleanList } from '../js/labelocr.js';
+import { findListBox, trimList, readability, cleanList, cleanParts, repair, bestReading, hasHeading } from '../js/labelocr.js';
+import { analyse, K } from '../js/rules.js';
 
 // First-pass Tesseract lines from a real photo: an English sticker beside Italian, French and Greek print.
 const lines = JSON.parse(readFileSync(new URL('./fixtures/vicenzi-lines.json', import.meta.url)));
@@ -61,4 +62,50 @@ test('a Spanish list is kept, with its own heading, and the nutrition table is l
   assert.match(t, /^Ingredientes: CHOCOLATE 65% \(PASTA DE CACAO, AZÚCAR, MANTECA DE CACAO\)/);
   assert.doesNotMatch(t, /TABLA|CALOR|PESO/);
   assert.ok(readability(t).score >= 0.6, t);
+});
+
+// ---- a blocked item must not vanish between the photo and the check (the salsa that showed green) ----
+const terms = Object.values(K).flatMap(k => k.t);
+const others = Object.values(K).flatMap(k => [...(k.m || []), ...(k.x || [])]);
+const salsa = o => `INGREDIENTS: TOMATOES (TOMATOES, TOMATO JUICE), ${o}, JALAPENO PEPPERS, CILANTRO, SALT, LIME JUICE, SPICE.`;
+const onionOk = t => analyse(t, [{ k: 'onion' }]).ok;
+
+test('a misread onion still turns the result red', () => {
+  for (const o of ['ONIONS', '0nion', 'Oni0n', 'ONlON', 'Onlon', 'onlons', 'Onian', '0NIONS', 'On1on', 'Orion', 'ON ION', 'on-ion', 'diced onlons', 'OnionJalapeno', 'On|on']) {
+    const { text } = bestReading(salsa(o), '', terms, others);
+    assert.equal(onionOk(text), false, o + ' -> ' + text);
+  }
+});
+
+test('real words that look like a blocked name are left alone', () => {
+  const t = 'zinc sulfates, button mushrooms, green chiles, shallow, penne, silver, small, batter, bitter orange, creamy, buttery, union, lime, casing, mint, honeydew, chicory, peach, grated coconut, wheel, malted, turnip, plum, 100% juice, 1000 mg';
+  assert.equal(repair(t, terms, others), t);
+  const clean = 'Ingredients: tomatoes, water, jalapeno peppers, cilantro, distilled vinegar, salt, lime juice, sea salt, citric acid, cucumber, chicory root, tapioca starch.';
+  assert.equal(repair(clean, terms, others), clean);
+});
+
+test('a second reading that stops half way does not replace the full one', () => {
+  const whole = 'INGREDIENTS: TOMATOES (TOMATOES,\nTOMATO JUICE, CITRIC ACID), WATER,\nONIONS, JALAPENO PEPPERS, CILANTRO,\nDISTILLED VINEGAR, SALT, GARLIC, LIME\nJUICE, ONION, SPICE.';
+  const { text } = bestReading('INGREDIENTS: TOMATOES (TOMATOES,\nTOMATO JUICE, CITRIC ACID), WATER', whole, terms, others);
+  assert.match(text, /ONIONS/); assert.match(text, /GARLIC/); assert.match(text, /LIME JUICE/);
+});
+
+test('a blocked name seen in only one reading is carried over', () => {
+  const { text } = bestReading(salsa('ONIONS').replace('ONIONS, ', ''), salsa('ONIONS').replace('CILANTRO, ', ''), terms, others);
+  assert.equal(onionOk(text), false, text);
+});
+
+test('pieces left out as unreadable are reported, not dropped silently', () => {
+  const r = cleanParts('INGREDIENTS: tomatoes, xqrvt, salt, ~~, water', terms);
+  assert.equal(r.text, 'Ingredients: tomatoes, salt, water.');
+  assert.deepEqual(r.unread, ['xqrvt']);
+});
+
+test('a photo that missed the start of the list is recognised as partial (the real salsa entry)', () => {
+  const r = bestReading('RED WINE VINEGAR, SPICE, LEMON CONCENTRATE, POWDER.', '', terms, others);
+  assert.equal(hasHeading(r.text), false);
+  assert.deepEqual(r.unread, ['… POWDER']);
+  assert.ok(hasHeading(bestReading('lNGREDlENTS: tomatoes, salt, water', '', terms, others).text), 'a misread heading still counts');
+  const curved = readFileSync(new URL('./fixtures/curved-label-ocr.txt', import.meta.url), 'utf8');
+  assert.ok(hasHeading(bestReading(trimList(curved), '', terms, others).text));
 });
