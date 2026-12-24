@@ -1,6 +1,6 @@
 // Okay2Eat service worker: keeps the app working offline.
 // Bump VERSION whenever app files change so phones pick up the new version.
-const VERSION = 'okay2eat-v31';
+const VERSION = 'okay2eat-v33';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'css/app.css', 'fonts/mona-sans-latin.woff2', 'fonts/mona-sans-latin-ext.woff2', 'js/app.js', 'js/rules.js', 'js/setup.js', 'js/merge.js', 'js/terms-es.js', 'js/labelocr.js', 'js/native.js',
