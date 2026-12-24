@@ -1,7 +1,7 @@
 import { ES } from './terms-es.js';
 import { isSpanish, K, PRESETS, WHY, label, reasonFor, catches, analyse, highlight, resolveItem, validBarcode } from './rules.js';
 import { mergeLabels } from './merge.js';
-import { findListBox, trimList, readability, bestReading } from './labelocr.js';
+import { findListBox, trimList, readability, bestReading, hasHeading } from './labelocr.js';
 import { createSetup, dietsIn, coverMap, ALLERGY_KEYS, EMOJI, short } from './setup.js';
 import { native, canScanNatively, scanNatively, haptic } from './native.js';
 
@@ -406,6 +406,8 @@ function check(p) {
   if (p.unread && p.unread.length) r.notes.push(unreadNote(p.unread));
   const fromDb = p.source === 'off' || p.source === 'usda';
   if (r.ok && (!fromDb || (p.foreign && !es)) && !clearEnough(p.text, 0.4)) r.unclear = true;
+  // A photo that missed the start of the list can't show that something isn't in it.
+  if (r.ok && !fromDb && p.photo && !hasHeading(p.text)) r.unclear = r.partial = true;
   return { text, r };
 }
 
@@ -514,7 +516,8 @@ function renderVerdict(r) {
     v.className = 'verdict no';
     $('v-icon').innerHTML = '<use href="#i-ban"/>';
     $('v-title').textContent = 'Can’t confirm it’s okay';
-    $('v-why').textContent = 'The ingredient text is unclear, or in a language Okay2Eat can’t check yet (it checks English and Spanish). Tap Fix to retake the photo or type the list.';
+    $('v-why').textContent = r.partial ? 'The photo missed the start of the ingredient list, so some ingredients may not be here. Tap Fix to retake the photo or type the list.'
+      : 'The ingredient text is unclear, or in a language Okay2Eat can’t check yet (it checks English and Spanish). Tap Fix to retake the photo or type the list.';
     $('care').hidden = true;
     buzz([30, 60, 30]);
     return;
@@ -660,7 +663,7 @@ function openEnter(code, title, msg, base, share) {
 }
 
 async function submitEnter() {
-  const text = $('txt').value.trim();
+  let text = $('txt').value.trim();
   if (!text) { toast('Type or photograph the ingredients first'); return; }
   if (!list.length) { closeSheet($('enter')); toast('Set up your block list first'); tab('list'); return; }
   // Text from a photo must read as an English ingredient list before it's checked or shared.
@@ -672,6 +675,16 @@ async function submitEnter() {
   }
   // Words the photo reading had to leave out, unless the text was corrected by hand since.
   const skipped = photosRead > 0 && text === lastMerged.trim() ? unread : [];
+  if (photosRead > 0 && !hasHeading(text)) {
+    // Typed in the missing part by hand: take the list as complete.
+    if (text !== lastMerged.trim()) text = 'Ingredients: ' + text;
+    else if (analyse(text, list).ok) {
+      const m = $('ocr-msg'); $('ocr').hidden = false;
+      m.textContent = 'The photo is missing the start of the list (the word “Ingredients”), so Okay2Eat can’t say it’s safe. Add another photo that shows the start, or type the missing ingredients, then tap Check.';
+      m.classList.add('warn'); buzz([30, 60, 30]);
+      return;
+    }
+  }
   $('enter').close();
   if (current) {
     const old = products[current] || enterProduct || {};

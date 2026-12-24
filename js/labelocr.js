@@ -228,7 +228,11 @@ export function cleanParts(text, extra = []) {
     const words = deacc(it.toLowerCase()).split(/[^a-z]+/).filter(w => w.length >= 3);
     if (!words.length) continue;
     const hits = words.filter(isKnown).length;
-    if (hits && hits / words.length >= 0.5) keep.push(it);
+    if (hits && hits / words.length >= 0.5) {
+      keep.push(it);
+      // "Powder" on its own means the word in front of it (onion? garlic?) was lost.
+      if (/^(powder|powdered|extract|concentrate|flakes|paste|puree)$/.test(deacc(it.toLowerCase()).replace(/[^a-z ]/g, '').trim())) unread.push('… ' + it);
+    }
     else lost(it);
   }
   return { text: keep.length ? header + keep.join(', ') + '.' : '', unread };
@@ -254,6 +258,10 @@ export function bestReading(second, whole, terms = [], extra = []) {
     const add = missed.filter(n => !missed.some(m => m !== n && n.replace(/(es|s)$/, '') === m));
     if (add.length) out.text = out.text.replace(/^(Ingredient(e)?s: )?/, m => m + add.join(', ') + ', ');
   }
+  // The heading shows the start of the list was in the photo, even when a letter of it was misread.
+  if (out.text && !hasHeading(out.text) && [second, whole].some(t => /[il1|]?ngred[il1|]?en|red[il1|]?en[tl]/i.test(t))) out.text = 'Ingredients: ' + out.text;
   return out;
 }
+// A photo list without its "Ingredients" heading may have lost its beginning.
+export const hasHeading = text => /^\s*ingred/i.test(String(text || ''));
 

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { findListBox, trimList, readability, cleanList, cleanParts, repair, bestReading } from '../js/labelocr.js';
+import { findListBox, trimList, readability, cleanList, cleanParts, repair, bestReading, hasHeading } from '../js/labelocr.js';
 import { analyse, K } from '../js/rules.js';
 
 // First-pass Tesseract lines from a real photo: an English sticker beside Italian, French and Greek print.
@@ -99,4 +99,13 @@ test('pieces left out as unreadable are reported, not dropped silently', () => {
   const r = cleanParts('INGREDIENTS: tomatoes, xqrvt, salt, ~~, water', terms);
   assert.equal(r.text, 'Ingredients: tomatoes, salt, water.');
   assert.deepEqual(r.unread, ['xqrvt']);
+});
+
+test('a photo that missed the start of the list is recognised as partial (the real salsa entry)', () => {
+  const r = bestReading('RED WINE VINEGAR, SPICE, LEMON CONCENTRATE, POWDER.', '', terms, others);
+  assert.equal(hasHeading(r.text), false);
+  assert.deepEqual(r.unread, ['… POWDER']);
+  assert.ok(hasHeading(bestReading('lNGREDlENTS: tomatoes, salt, water', '', terms, others).text), 'a misread heading still counts');
+  const curved = readFileSync(new URL('./fixtures/curved-label-ocr.txt', import.meta.url), 'utf8');
+  assert.ok(hasHeading(bestReading(trimList(curved), '', terms, others).text));
 });
