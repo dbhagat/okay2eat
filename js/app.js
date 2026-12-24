@@ -73,6 +73,7 @@ function openSheet(d) {
 }
 function closeSheet(d) {
   if (!d.open || d.classList.contains('closing')) return;
+  if (d === $('result')) lookupRun++; // closed: a lookup still on its way must not pop back up over the next scan
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (reduce) { d.close(); return; }
   d.classList.add('closing');
@@ -85,6 +86,7 @@ for (const d of document.querySelectorAll('dialog.sheet')) {
   });
   d.addEventListener('close', () => { const t = $('toast'); if (t.parentNode === d) document.body.appendChild(t); });
 }
+for (const id of ['result', 'enter']) $(id).addEventListener('close', readyForNext);
 
 // ================================================================ block list screen
 function render() {
@@ -140,6 +142,11 @@ function sugg() {
 // ================================================================ camera scanning
 const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
 let detector = null, stream = null, scanning = false, busy = false, torchOn = false;
+let camRun = 0, starting = false, hitTimer = 0;
+let resumeAfter = null;        // barcode the camera just read: its sheet closing puts the camera back on
+let skipCode = null, skipSeen = 0; // product just checked: ignored until it has left the frame
+const SKIP_MS = 1500;
+const HINT = 'Line up the barcode inside the frame';
 const grab = document.createElement('canvas');
 
 async function getDetector() {
@@ -163,33 +170,57 @@ async function getDetector() {
 
 function scanMsg(m) { $('scan-msg').textContent = m; }
 
-async function startCamera() {
+// A finished check is done with: clear its number and, if the camera read it, carry on scanning.
+// (In the iOS app the scanner covers the whole screen, so it waits for a tap instead.)
+function readyForNext() {
+  if (document.querySelector('dialog[open]')) return; // moved on to another sheet, e.g. Fix
+  $('code').value = '';
+  const last = resumeAfter; resumeAfter = null;
+  if (last && currentTab === 'scan' && !document.hidden) startCamera(last);
+}
+
+// justChecked: barcode to ignore while it's still in front of the camera.
+async function startCamera(justChecked = null) {
+  if (starting) return;
   if (!list.length) { setup.open(); return; }
   if (canScanNatively()) { scanWithApp(); return; }
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     scanMsg('The camera needs a secure (https) page. Type the barcode number below instead.'); return;
   }
+  clearTimeout(hitTimer);
+  if (stream) stopCamera();
   scanMsg('Starting camera…');
+  const run = ++camRun;
+  starting = true;
   try {
     const det = getDetector();
-    stream = await navigator.mediaDevices.getUserMedia({
+    const s = await navigator.mediaDevices.getUserMedia({
       audio: false,
       video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
     });
+    if (run !== camRun || document.hidden) { // left the scan screen while the camera was starting
+      s.getTracks().forEach(t => t.stop());
+      if (run === camRun) stopCamera();
+      return;
+    }
+    stream = s;
     const v = $('video'); v.srcObject = stream; await v.play().catch(() => {});
     await det;
+    if (run !== camRun) return;
   } catch (e) {
+    if (run !== camRun) return;
     stopCamera();
     const n = e && e.name;
     scanMsg(n === 'NotAllowedError' ? 'Camera access is blocked. Allow the camera for this site in your browser settings, or type the barcode below.'
       : n === 'NotFoundError' || n === 'OverconstrainedError' ? 'No camera found. Type the barcode number below.'
       : 'Couldn’t start the camera. Type the barcode below.');
     return;
-  }
+  } finally { if (run === camRun) starting = false; }
   const track = stream.getVideoTracks()[0];
   const caps = track && track.getCapabilities ? track.getCapabilities() : {};
   $('b-torch').hidden = !caps.torch; torchOn = false; $('b-torch').setAttribute('aria-pressed', 'false');
   $('scanner').classList.add('live'); $('scanner').classList.remove('hit'); $('scan-live').hidden = false;
+  skipCode = justChecked; skipSeen = Date.now(); $('scan-hint').textContent = HINT;
   scanning = true; tick();
 }
 
@@ -213,7 +244,8 @@ async function scanWithApp() {
 }
 
 function stopCamera() {
-  scanning = false;
+  scanning = false; starting = false; camRun++;
+  clearTimeout(hitTimer);
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   const v = $('video'); if (v) v.srcObject = null;
   $('scanner').classList.remove('live'); $('scan-live').hidden = true;
@@ -233,13 +265,19 @@ async function tick() {
       grab.width = Math.round(cw * scale); grab.height = Math.round(ch * scale);
       grab.getContext('2d', { willReadFrequently: true }).drawImage(v, (vw - cw) / 2, (vh - ch) / 2, cw, ch, 0, 0, grab.width, grab.height);
       const found = await detector.detect(grab);
-      const hit = found.map(b => digits(b.rawValue)).find(validBarcode);
+      const codes = found.map(b => digits(b.rawValue)).filter(validBarcode);
+      if (skipCode) {
+        if (codes.includes(skipCode)) { skipSeen = Date.now(); $('scan-hint').textContent = 'Already checked. Point at the next product'; }
+        else if (Date.now() - skipSeen > SKIP_MS) { skipCode = null; $('scan-hint').textContent = HINT; }
+      }
+      const hit = codes.find(c => c !== skipCode);
       if (hit && scanning) {
         $('scanner').classList.add('hit');
         buzz(40);
         scanning = false;
         $('code').value = hit;
-        setTimeout(stopCamera, 150); // a brief green frame confirms the read
+        resumeAfter = hit;
+        hitTimer = setTimeout(stopCamera, 150); // a brief green frame confirms the read
         lookup(hit);
         busy = false; return;
       }
@@ -255,7 +293,7 @@ async function toggleTorch() {
   try { await track.applyConstraints({ advanced: [{ torch: torchOn }] }); } catch (e) { torchOn = false; toast('Light not available'); }
   $('b-torch').setAttribute('aria-pressed', String(torchOn));
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) stopCamera(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && stream) stopCamera(); });
 
 // ================================================================ Open Food Facts
 const tagsToText = tags => (tags || []).map(t => String(t).replace(/^[a-z]{2}:/, '').replace(/-/g, ' '));
@@ -312,12 +350,14 @@ async function fetchShared(code) {
   } catch (e) { return null; }
 }
 
+let lookupRun = 0; // goes up with each lookup and each closed result, so a slow answer can tell it's out of date
 // thenRead: a photo that held the barcode; if the barcode isn't known yet, read its ingredients straight away.
 async function lookup(code, thenRead) {
   code = digits(code);
   if (code.length < 8) { toast('Enter the full barcode number'); return; }
   if (!list.length) { setup.open(); return; }
   current = code;
+  const run = ++lookupRun;
   showBusy('Looking up ' + code + '…');
   const saved = products[code];
   // Seen it before: answer straight away from this phone's copy, then refresh from the database quietly.
@@ -329,6 +369,7 @@ async function lookup(code, thenRead) {
   }
   let res, offError = false;
   try { res = await fetchOFF(code); } catch (e) { offError = true; res = { found: false }; }
+  if (run !== lookupRun) return;
   if (res.found && res.product.text) {
     products[code] = { ...res.product, seen: Date.now() }; save(); render();
     showProduct(products[code]);
@@ -336,6 +377,7 @@ async function lookup(code, thenRead) {
   }
   // Open Food Facts has nothing usable: try USDA FoodData Central (US products), then the products other Okay2Eat users added.
   const usda = await fetchUSDA(code);
+  if (run !== lookupRun) return;
   if (usda) {
     products[code] = { ...usda, name: usda.name || (res.found && res.product.name) || '', brand: usda.brand || (res.found && res.product.brand) || '',
       img: (res.found && res.product.img) || '', seen: Date.now() };
@@ -344,6 +386,7 @@ async function lookup(code, thenRead) {
     return;
   }
   const shared = await fetchShared(code);
+  if (run !== lookupRun) return;
   if (shared) {
     products[code] = { ...shared, name: shared.name || (res.found && res.product.name) || '', brand: shared.brand || (res.found && res.product.brand) || '',
       img: (res.found && res.product.img) || '', seen: Date.now() };
@@ -1101,11 +1144,11 @@ document.addEventListener('click', e => { const g = e.target.closest('[data-go]'
 $('b-avatar').onclick = () => tab('list');
 $('status-pill').onclick = () => tab('list');
 
-$('b-start').onclick = startCamera;
+$('b-start').onclick = () => startCamera();
 $('b-stop').onclick = stopCamera;
 $('b-torch').onclick = toggleTorch;
 $('f-code').onsubmit = e => { e.preventDefault(); stopCamera(); $('code').blur(); lookup($('code').value); };
-$('b-again').onclick = () => { closeSheet($('result')); $('code').value = ''; tab('scan'); startCamera(); };
+$('b-again').onclick = () => { const last = resumeAfter; resumeAfter = null; closeSheet($('result')); $('code').value = ''; tab('scan'); startCamera(last); };
 $('product').addEventListener('click', e => {
   if (!e.target.closest('#b-rename')) return;
   $('b-fix').click();
