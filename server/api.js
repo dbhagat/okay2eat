@@ -1,6 +1,6 @@
 // JSON API: email sign-in (6-digit code or magic link), 1-year rolling sessions, and each user's block list + saved products.
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import { enabled, q } from './db.js';
+import { enabled, ready, q } from './db.js';
 import { mailReady, sendLoginEmail } from './mailer.js';
 import { K } from '../js/rules.js';
 import { lookupUsda } from './usda.js';
@@ -33,6 +33,7 @@ const isReviewer = email => reviewOn && email === REVIEW_EMAIL;
 
 // ------------------------------------------------------------------ helpers
 function send(res, status, body, headers = {}) {
+  if (res.headersSent || res.destroyed) return; // already answered, or the phone hung up
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
   res.end(body === undefined ? '' : JSON.stringify(body));
 }
@@ -42,7 +43,10 @@ async function readJson(req) {
   if (!type.startsWith('application/json')) throw httpError(415, 'Send JSON');
   let size = 0; const chunks = [];
   for await (const c of req) { size += c.length; if (size > MAX_BODY) throw httpError(413, 'Too large'); chunks.push(c); }
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { throw httpError(400, 'Bad JSON'); }
+  let body;
+  try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { throw httpError(400, 'Bad JSON'); }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw httpError(400, 'Send a JSON object');
+  return body;
 }
 
 function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
@@ -50,7 +54,10 @@ function httpError(status, message) { const e = new Error(message); e.status = s
 function cookies(req) {
   const out = {};
   for (const part of (req.headers.cookie || '').split(';')) {
-    const i = part.indexOf('='); if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    const i = part.indexOf('='); if (i > 0) {
+      const v = part.slice(i + 1).trim();
+      try { out[part.slice(0, i).trim()] = decodeURIComponent(v); } catch { out[part.slice(0, i).trim()] = v; } // not ours, or damaged
+    }
   }
   return out;
 }
@@ -89,6 +96,8 @@ function limited(key, max, windowMs) {
 }
 
 // ------------------------------------------------------------------ validation
+// Postgres refuses NUL characters and half emoji (which cutting a text to length can leave behind).
+export const storable = s => s.replace(/\0/g, '').replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '');
 function cleanItems(items) {
   if (!Array.isArray(items)) throw httpError(400, 'items must be a list');
   const out = []; const seen = new Set();
@@ -96,7 +105,7 @@ function cleanItems(items) {
     let v = null;
     if (it && typeof it.k === 'string' && K[it.k]) v = { k: it.k };
     else if (it && typeof it.c === 'string') {
-      const c = it.c.trim().toLowerCase().slice(0, 60);
+      const c = storable(it.c.trim().toLowerCase().slice(0, 60)).trim();
       if (c) v = { c };
     }
     if (!v) continue;
@@ -106,12 +115,12 @@ function cleanItems(items) {
   return out;
 }
 
-const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
-const strList = v => Array.isArray(v) ? v.filter(x => typeof x === 'string').slice(0, 40).map(x => x.slice(0, 80)) : [];
+const str = (v, n) => (typeof v === 'string' ? storable(v.slice(0, n)) : '');
+const strList = v => Array.isArray(v) ? v.filter(x => typeof x === 'string').slice(0, 40).map(x => str(x, 80)) : [];
 // Saved products: ones you typed in (source 'you') and ones you starred (any source, star: true).
 function cleanProduct(code, p) {
   if (!/^\d{8,14}$/.test(code)) throw httpError(400, 'Bad barcode');
-  if (!p || typeof p.text !== 'string' || !p.text.trim()) throw httpError(400, 'Missing ingredients');
+  if (!p || !str(p.text, 8000).trim()) throw httpError(400, 'Missing ingredients');
   return { code, name: str(p.name, 200), brand: str(p.brand, 120), img: /^https:\/\//.test(p.img || '') ? str(p.img, 500) : '', text: str(p.text, 8000),
     source: ['off', 'usda', 'shared'].includes(p.source) ? p.source : 'you', at: Number(p.at) || Date.now(), seen: Number(p.seen) || undefined, star: !!p.star,
     allergens: strList(p.allergens), traces: strList(p.traces), nonVeg: !!p.nonVeg, foreign: !!p.foreign, photo: !!p.photo, unread: strList(p.unread),
@@ -185,6 +194,7 @@ export async function handleApi(req, res, path) {
     }
 
     if (!enabled) return send(res, 503, { error: 'accounts_disabled' });
+    if (!ready) return send(res, 503, { error: 'starting' }, { 'Retry-After': '10' }); // database not reachable yet
     if (req.method !== 'GET' && !sameOrigin(req)) return send(res, 403, { error: 'bad_origin' });
 
     // Ask for a sign-in email: a 6-digit code plus a link. Also creates the account on first sign-in.

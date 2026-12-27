@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { enabled, migrate, cleanup } from './db.js';
+import { enabled, migrate, cleanup, pool } from './db.js';
 import { handleApi } from './api.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -36,10 +36,11 @@ const SECURITY = {
 
 const server = createServer(async (req, res) => {
   try {
-    const url = new URL(req.url, 'http://x');
-    let path = decodeURIComponent(url.pathname);
+    let path;
+    try { path = decodeURIComponent(req.url.split(/[?#]/)[0]); } catch { path = '\0'; }
+    if (path.includes('\0')) { res.writeHead(400, { 'Content-Type': 'text/plain' }); res.end('Bad request'); return; }
     if (path === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('ok'); return; }
-    if (path.startsWith('/api/')) return handleApi(req, res, path);
+    if (path.startsWith('/api/')) return await handleApi(req, res, path);
     if (path === '/' || path === '') path = '/index.html';
 
     const rel = normalize(path).replace(/^([/\\])+/, '');
@@ -59,11 +60,13 @@ const server = createServer(async (req, res) => {
     };
     if (req.method === 'HEAD') { res.writeHead(200, headers); res.end(); return; }
     if (req.method !== 'GET') { res.writeHead(405, { Allow: 'GET, HEAD' }); res.end(); return; }
-    res.writeHead(200, headers);
-    res.end(await readFile(file));
+    const body = await readFile(file); // read first: a failure can still be answered properly
+    res.writeHead(200, { ...headers, 'Content-Length': body.length });
+    res.end(body);
   } catch (e) {
     console.error(e);
-    if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain' });
+    if (res.headersSent) { res.destroy(); return; }
+    res.writeHead(500, { 'Content-Type': 'text/plain' });
     res.end('Server error');
   }
 });
@@ -73,14 +76,33 @@ function notFound(res) {
   res.end('Not found');
 }
 
-try {
-  await migrate();
-  if (enabled) {
-    await cleanup();
-    setInterval(() => cleanup().catch(e => console.error('cleanup', e.message)), 60 * 60 * 1000).unref();
+// One bad request must never take the app down for everyone. Requests don't share state, so after logging
+// the error it's safe to keep serving.
+process.on('uncaughtException', e => console.error('Uncaught error (still running):', e));
+process.on('unhandledRejection', e => console.error('Unhandled rejection (still running):', e));
+
+// If the database isn't up yet, keep trying in the background. Barcode checks work without it.
+async function prepareDatabase(wait = 1000) {
+  try {
+    await migrate();
+    console.log('Database ready');
+  } catch (e) {
+    console.error(`Database not ready, trying again in ${wait / 1000}s:`, e.message);
+    setTimeout(prepareDatabase, wait, Math.min(wait * 2, 30000));
+    return;
   }
-} catch (e) {
-  console.error('Database setup failed:', e.message);
-  process.exit(1);
+  const tidy = () => cleanup().catch(e => console.error('cleanup', e.message));
+  tidy();
+  setInterval(tidy, 60 * 60 * 1000).unref();
 }
+
+server.on('error', e => { console.error('Could not start:', e.message); process.exit(1); });
 server.listen(PORT, () => console.log(`Okay2Eat listening on port ${PORT}` + (enabled ? ' (accounts on)' : ' (accounts off: no DATABASE_URL)')));
+if (enabled) prepareDatabase();
+
+// A deploy stops the old copy: finish the requests in progress first.
+process.on('SIGTERM', () => {
+  setTimeout(() => process.exit(0), 8000).unref();
+  server.close(async () => { if (pool) await pool.end().catch(() => {}); process.exit(0); });
+  server.closeIdleConnections?.();
+});

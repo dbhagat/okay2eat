@@ -182,8 +182,9 @@ export function repair(text, terms = [], extra = []) {
   };
   const cased = (w, n) => { const l = w.replace(/[^\p{L}]/gu, ''); return /^\p{Lu}*l?\p{Lu}+$/u.test(l) && /\p{Lu}{2}/u.test(l) ? n.toUpperCase() : /^\p{Lu}/u.test(l) ? n[0].toUpperCase() + n.slice(1) : n; };
   // A name split in two ("ON ION"): neither half means anything alone.
-  let t = String(text || '').replace(/(?<![\p{L}\d])(\p{L}{2,})[ \n-]+(?=(\p{L}{2,})(?![\p{L}\d]))/gu, (m, a, b) =>
-    !(real(a) && a.length > 2) && !(real(b) && b.length > 2) && names.includes(plain(a + b)) && a.length + b.length >= 5 ? a : m);
+  // (No regex lookbehind anywhere: iPhones before iOS 16.4 can't parse it and the whole app wouldn't start.)
+  let t = String(text || '').replace(/(\p{L}{2,})[ \n-]+(?=(\p{L}{2,})(?![\p{L}\d]))/gu, (m, a, b, at, s) =>
+    !(at && /[\p{L}\d]/u.test(s[at - 1])) && !(real(a) && a.length > 2) && !(real(b) && b.length > 2) && names.includes(plain(a + b)) && a.length + b.length >= 5 ? a : m);
   t = t.replace(/[\p{L}\d|!$]+/gu, w => {
     const core = w.replace(/^[|!$]+|[|!$]+$/g, '');
     if (core.length < 4 || (!/[\d|!$]/.test(core) && real(core))) return w;

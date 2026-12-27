@@ -9,7 +9,16 @@ export const pool = enabled ? new pg.Pool({
   max: Number(process.env.PG_POOL_MAX) || 5,
   // Railway's private network needs no TLS; its public proxy URL does.
   ssl: process.env.PGSSL === '1' ? { rejectUnauthorized: false } : undefined,
+  // Without limits, a stuck database leaves every request waiting for ever.
+  connectionTimeoutMillis: 5000,
+  query_timeout: 10000,
 }) : null;
+// An idle connection dropping (database restart, network blip) is reported here. With no listener Node
+// treats it as a fatal error and the whole server goes down; the pool reconnects by itself on the next query.
+if (pool) pool.on('error', e => console.error('Database connection lost:', e.message));
+
+// False until the tables are in place, so accounts wait for the database but scanning doesn't.
+export let ready = false;
 
 export const q = (text, params) => pool.query(text, params);
 
@@ -80,6 +89,7 @@ alter table shared_products add column if not exists from_photo boolean not null
 export async function migrate() {
   if (!enabled) return;
   await q(SCHEMA);
+  ready = true;
 }
 
 export async function cleanup() {
