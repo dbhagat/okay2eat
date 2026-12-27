@@ -17,6 +17,7 @@ export async function sendLoginEmail(email, code, link, minutes) {
   if (process.env.RESEND_API_KEY) {
     const r = await fetch('https://api.resend.com/emails', {
       method: 'POST',
+      signal: AbortSignal.timeout(10000),
       headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ from: process.env.MAIL_FROM || 'Okay2Eat <onboarding@resend.dev>', to: [email], subject, text, html }),
     });

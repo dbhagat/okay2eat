@@ -45,6 +45,8 @@ Plain HTML, CSS and ES modules, no build step.
 | --- | --- |
 | `index.html`, `css/`, `js/app.js` | The app UI, camera scanner, Open Food Facts lookup, label photo/paste fallback |
 | `js/setup.js` | Setup wizard: way of eating, allergies, other names, extras, summary |
+| `js/safe.js` | Crash guards: checks saved data and outside answers, storage that can't throw, time limits on requests |
+| `js/guard.js` | Runs first: if the app can't start, refetches its files once, then shows a Try again screen |
 | `js/rules.js` | Ingredient groups, synonyms, presets and the red/green matcher |
 | `vendor/` | [barcode-detector](https://github.com/Sec-ant/barcode-detector) polyfill + ZXing WebAssembly (MIT), used where the browser has no native `BarcodeDetector` (iPhone Safari, desktop Firefox/Safari) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Installable PWA, works offline for saved products |

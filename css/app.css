@@ -608,3 +608,9 @@ html.gate-open body, html.setup-open body { overflow: hidden; }
 .note.warn, #ocr-msg.warn { color: var(--no, #c62828); font-weight: 600; }
 .name-edit { display: inline-flex; align-items: center; gap: 6px; padding: 0; margin: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .name-edit .ic { width: 16px; height: 16px; color: var(--mute); flex: none; }
+
+/* Shown by js/guard.js when the app can't start */
+#crash { position: fixed; inset: 0; z-index: 100; display: grid; place-content: center; padding: 24px; text-align: center; background: var(--bg); color: var(--ink); }
+#crash > div { max-width: 340px; }
+#crash h1 { font-size: 24px; margin: 0 0 8px; }
+#crash p { color: var(--mute); margin: 0 0 24px; }

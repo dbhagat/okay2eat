@@ -3,6 +3,7 @@ import { isSpanish, K, PRESETS, WHY, label, reasonFor, catches, analyse, highlig
 import { mergeLabels } from './merge.js';
 import { findListBox, trimList, readability, bestReading, hasHeading } from './labelocr.js';
 import { createSetup, dietsIn, coverMap, ALLERGY_KEYS, EMOJI, short } from './setup.js';
+import { readState, writeState, safeStore, safeList, safeProduct, productFromOFF, fetchJson } from './safe.js';
 import { native, canScanNatively, scanNatively, haptic } from './native.js';
 
 // ================================================================ helpers
@@ -23,7 +24,7 @@ function toast(m) {
 // In the iOS app, buzzes become Taptic Engine taps: a pattern means a warning, 40 ms a barcode read, less a small tap.
 const buzz = ms => {
   if (native && haptic(Array.isArray(ms) ? 'bad' : ms >= 40 ? 'hit' : 'tap')) return;
-  if (navigator.vibrate) navigator.vibrate(ms);
+  try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* no buzz, no matter */ }
 };
 
 const SAMPLE = 'Ingredients: Wheat flour, sugar, palm oil, whey powder (milk), dextrose, onion powder, salt, raising agents (E500), emulsifier (E471), natural flavouring, gelatine. May contain traces of sesame and nuts.';
@@ -33,6 +34,8 @@ const TESSERACT = 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesserac
 
 // ================================================================ state
 const LS = 'okay2eat.v1';
+const store = safeStore(() => window.localStorage);
+let saveWarned = false; // say once, not after every tap, that this phone isn't keeping things
 let list = [];        // [{k:'onion'} | {c:'custom term'}]
 let products = {};    // barcode -> {code,name,brand,img,text,traces,allergens,nonVeg,foreign,source:'off'|'usda'|'shared'|'you',at,seen}
 let prev = null;      // undo snapshot of list
@@ -40,13 +43,11 @@ let current = null;   // barcode being checked or entered (null = no barcode)
 let account = null;   // {email} when signed in
 
 function load() {
-  try {
-    const s = JSON.parse(localStorage.getItem(LS) || 'null');
-    if (s) { list = (s.list || []).filter(it => (it.k && K[it.k]) || it.c); products = s.products || {}; account = s.account || null; }
-  } catch (e) { /* ignore corrupt storage */ }
+  ({ list, products, account } = readState(store.get(LS)));
 }
 function save() {
-  try { localStorage.setItem(LS, JSON.stringify({ list, products, account })); } catch (e) { toast('Could not save on this phone'); }
+  if (writeState(store, LS, { list, products, account })) saveWarned = false;
+  else if (!saveWarned) { saveWarned = true; toast('This phone’s storage is full or blocked, so changes may be lost when you close the app'); }
   queueListSync();
 }
 const has = it => list.some(x => (x.k && x.k === it.k) || (x.c && it.c && x.c === it.c));
@@ -141,7 +142,7 @@ function sugg() {
 
 // ================================================================ camera scanning
 const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
-let detector = null, stream = null, scanning = false, busy = false, torchOn = false;
+let detector = null, detectorNative = false, badFrames = 0, stream = null, scanning = false, busy = false, torchOn = false;
 let camRun = 0, starting = false, hitTimer = 0;
 let resumeAfter = null;        // barcode the camera just read: its sheet closing puts the camera back on
 let skipCode = null, skipSeen = 0; // product just checked: ignored until it has left the frame
@@ -149,13 +150,14 @@ const SKIP_MS = 1500;
 const HINT = 'Line up the barcode inside the frame';
 const grab = document.createElement('canvas');
 
+let nativeBroken = false; // the browser's own reader exists but fails (Android without Play services): use ZXing
 async function getDetector() {
   if (detector) return detector;
-  if ('BarcodeDetector' in window) {
+  if ('BarcodeDetector' in window && !nativeBroken) {
     try {
       const sup = await window.BarcodeDetector.getSupportedFormats();
       const f = FORMATS.filter(x => sup.includes(x));
-      if (f.length) { detector = new window.BarcodeDetector({ formats: f }); return detector; }
+      if (f.length) { detector = new window.BarcodeDetector({ formats: f }); detectorNative = true; return detector; }
     } catch (e) { /* fall through to ZXing */ }
   }
   // iPhone Safari and others: ZXing (WebAssembly), served from this site.
@@ -164,7 +166,7 @@ async function getDetector() {
   lib.prepareZXingModule({
     overrides: { locateFile: (path, prefix) => path.endsWith('.wasm') ? new URL('vendor/zxing/' + path, document.baseURI).href : prefix + path },
   });
-  detector = new lib.BarcodeDetector({ formats: FORMATS });
+  detector = new lib.BarcodeDetector({ formats: FORMATS }); detectorNative = false;
   return detector;
 }
 
@@ -192,8 +194,13 @@ async function startCamera(justChecked = null) {
   scanMsg('Starting camera…');
   const run = ++camRun;
   starting = true;
+  // Some phones never answer the camera request. Let people try again instead of leaving the button dead.
+  const slow = setTimeout(() => {
+    if (run !== camRun || !starting) return;
+    stopCamera(); scanMsg('The camera isn’t responding. Allow it if your phone is asking, then tap to try again, or type the barcode below.');
+  }, 20000);
   try {
-    const det = getDetector();
+    const det = getDetector(); det.catch(() => {}); // reported below, unless the camera itself fails first
     const s = await navigator.mediaDevices.getUserMedia({
       audio: false,
       video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
@@ -215,13 +222,15 @@ async function startCamera(justChecked = null) {
       : n === 'NotFoundError' || n === 'OverconstrainedError' ? 'No camera found. Type the barcode number below.'
       : 'Couldn’t start the camera. Type the barcode below.');
     return;
-  } finally { if (run === camRun) starting = false; }
+  } finally { clearTimeout(slow); if (run === camRun) starting = false; }
   const track = stream.getVideoTracks()[0];
-  const caps = track && track.getCapabilities ? track.getCapabilities() : {};
+  let caps = {}; try { caps = (track && track.getCapabilities && track.getCapabilities()) || {}; } catch (e) { /* no light button then */ }
+  // A phone call or another app can take the camera away: say so instead of showing a frozen picture.
+  if (track) track.onended = () => { if (run === camRun) { stopCamera(); scanMsg('The camera was interrupted. Tap to start it again.'); } };
   $('b-torch').hidden = !caps.torch; torchOn = false; $('b-torch').setAttribute('aria-pressed', 'false');
   $('scanner').classList.add('live'); $('scanner').classList.remove('hit'); $('scan-live').hidden = false;
   skipCode = justChecked; skipSeen = Date.now(); $('scan-hint').textContent = HINT;
-  scanning = true; tick();
+  badFrames = 0; busy = false; scanning = true; tick(run);
 }
 
 // iOS app: Apple's barcode reader opens full screen over the app, then hands back the number.
@@ -252,8 +261,8 @@ function stopCamera() {
   scanMsg('Point your camera at the barcode on the pack.');
 }
 
-async function tick() {
-  if (!scanning) return;
+async function tick(run) {
+  if (!scanning || run !== camRun) return;
   const v = $('video');
   if (!busy && v.readyState >= 2 && v.videoWidth) {
     busy = true;
@@ -265,13 +274,14 @@ async function tick() {
       grab.width = Math.round(cw * scale); grab.height = Math.round(ch * scale);
       grab.getContext('2d', { willReadFrequently: true }).drawImage(v, (vw - cw) / 2, (vh - ch) / 2, cw, ch, 0, 0, grab.width, grab.height);
       const found = await detector.detect(grab);
+      badFrames = 0;
       const codes = found.map(b => digits(b.rawValue)).filter(validBarcode);
       if (skipCode) {
         if (codes.includes(skipCode)) { skipSeen = Date.now(); $('scan-hint').textContent = 'Already checked. Point at the next product'; }
         else if (Date.now() - skipSeen > SKIP_MS) { skipCode = null; $('scan-hint').textContent = HINT; }
       }
       const hit = codes.find(c => c !== skipCode);
-      if (hit && scanning) {
+      if (hit && scanning && run === camRun) {
         $('scanner').classList.add('hit');
         buzz(40);
         scanning = false;
@@ -281,10 +291,19 @@ async function tick() {
         lookup(hit);
         busy = false; return;
       }
-    } catch (e) { /* a bad frame; keep going */ }
+    } catch (e) {
+      // One bad frame is nothing. Many in a row means the reader itself is broken.
+      if (++badFrames === 10 && scanning) {
+        const other = detectorNative;
+        if (other) { nativeBroken = true; detector = null; }
+        const next = other ? await getDetector().catch(() => null) : null;
+        if (!next && run === camRun) { stopCamera(); scanMsg('The barcode reader isn’t working on this phone. Type the barcode number below.'); }
+        badFrames = 0;
+      }
+    }
     busy = false;
   }
-  setTimeout(tick, 150);
+  setTimeout(() => tick(run), 150);
 }
 
 async function toggleTorch() {
@@ -296,57 +315,35 @@ async function toggleTorch() {
 document.addEventListener('visibilitychange', () => { if (document.hidden && stream) stopCamera(); });
 
 // ================================================================ Open Food Facts
-const tagsToText = tags => (tags || []).map(t => String(t).replace(/^[a-z]{2}:/, '').replace(/-/g, ' '));
-
 async function fetchOFF(code) {
-  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 12000);
-  try {
-    const r = await fetch(OFF + '/api/v2/product/' + encodeURIComponent(code) + '.json?fields=' + OFF_FIELDS, { signal: ctl.signal });
-    if (r.status === 404) return { found: false };
-    if (!r.ok) throw new Error('Open Food Facts returned ' + r.status);
-    const j = await r.json();
-    if (!j || j.status !== 1 || !j.product) return { found: false };
-    const p = j.product;
-    return {
-      found: true,
-      product: {
-        code, source: 'off', at: Date.now(),
-        name: p.product_name_en || p.product_name || '',
-        brand: (p.brands || '').split(',')[0].trim(),
-        img: p.image_front_small_url || '',
-        text: (p.ingredients_text_en || p.ingredients_text || '').trim(),
-        traces: tagsToText(p.traces_tags),
-        allergens: tagsToText(p.allergens_tags),
-        nonVeg: (p.ingredients_analysis_tags || []).includes('en:non-vegetarian'),
-        foreign: !p.ingredients_text_en && !!p.ingredients_text && p.lang && p.lang !== 'en',
-      },
-    };
-  } finally { clearTimeout(to); }
+  const r = await fetchJson(OFF + '/api/v2/product/' + encodeURIComponent(code) + '.json?fields=' + OFF_FIELDS);
+  if (r.status === 404) return { found: false };
+  if (!r.ok) throw new Error('Open Food Facts returned ' + r.status);
+  const j = r.json;
+  if (!j || j.status !== 1 || !j.product || typeof j.product !== 'object') return { found: false };
+  return { found: true, product: productFromOFF(code, j.product) };
 }
 
 // USDA FoodData Central, through our server (it holds the API key): the maker's ingredient list for many US products.
 // Returns null when USDA doesn't have it or can't be reached.
 async function fetchUSDA(code) {
-  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 12000);
   try {
-    const r = await fetch('/api/usda/' + code, { credentials: 'same-origin', signal: ctl.signal });
-    if (!r.ok) return null;
-    const { product: u } = await r.json();
-    if (!u || !u.text) return null;
-    return { code, name: u.name || '', brand: u.brand || '', img: '', text: u.text, traces: [], allergens: [], nonVeg: false, foreign: false,
-      source: 'usda', fdcId: u.fdcId || null, updated: Date.parse(u.updated) || null, at: Date.now() };
-  } catch (e) { return null; } finally { clearTimeout(to); }
+    const r = await fetchJson('/api/usda/' + code, { credentials: 'same-origin' });
+    const u = r.ok && r.json && r.json.product;
+    if (!u) return null;
+    return safeProduct({ code, name: u.name, brand: u.brand, img: '', text: u.text, nonVeg: false, foreign: false,
+      source: 'usda', fdcId: u.fdcId || null, updated: Date.parse(u.updated) || null, at: Date.now() });
+  } catch (e) { return null; }
 }
 
 // Okay2Eat's own shared database: products people added for barcodes Open Food Facts doesn't have.
 async function fetchShared(code) {
   try {
-    const r = await fetch('/api/shared/' + code, { credentials: 'same-origin' });
-    if (!r.ok) return null;
-    const { product: s } = await r.json();
-    if (!s || !s.text) return null;
-    return { code, name: s.name || '', brand: s.brand || '', img: '', text: s.text, traces: [], allergens: [], nonVeg: false, foreign: false,
-      source: 'shared', photo: !!s.from_photo, at: Date.parse(s.updated_at) || Date.now(), added: Date.parse(s.created_at) || Date.now() };
+    const r = await fetchJson('/api/shared/' + code, { credentials: 'same-origin' });
+    const s = r.ok && r.json && r.json.product;
+    if (!s) return null;
+    return safeProduct({ code, name: s.name, brand: s.brand, img: '', text: s.text, nonVeg: false, foreign: false,
+      source: 'shared', photo: !!s.from_photo, at: Date.parse(s.updated_at) || Date.now(), added: Date.parse(s.created_at) || Date.now() });
   } catch (e) { return null; }
 }
 
@@ -367,7 +364,7 @@ async function lookup(code, thenRead) {
     if (saved.source !== 'you') refresh(code);
     return;
   }
-  let res, offError = false;
+  let res, offError = false; // each source below has its own time limit, so this always ends
   try { res = await fetchOFF(code); } catch (e) { offError = true; res = { found: false }; }
   if (run !== lookupRun) return;
   if (res.found && res.product.text) {
@@ -416,6 +413,7 @@ function instantNote(code, text) {
 async function refresh(code) {
   const old = products[code];
   let fresh = null;
+  if (!old) return;
   try {
     const res = await fetchOFF(code);
     if (res.found && res.product.text) fresh = res.product;
@@ -440,7 +438,16 @@ async function refresh(code) {
 }
 
 // ================================================================ result sheet
+// Remembered per product until its text or your list changes: History asks for every product, twice, on each letter typed.
+const checked = new WeakMap();
 function check(p) {
+  const key = JSON.stringify(list), c = checked.get(p);
+  if (c && c.key === key && c.text === p.text) return c.out;
+  const out = checkNow(p);
+  checked.set(p, { key, text: p.text, out });
+  return out;
+}
+function checkNow(p) {
   const text = p.text + (p.allergens && p.allergens.length ? '\nAllergens: ' + p.allergens.join(', ') : '');
   const r = analyse(text, list, { traces: p.traces || [], nonVeg: !!p.nonVeg });
   // Okay2Eat checks English and Spanish. Garbled text, or a language it can't check, is never called safe.
@@ -478,21 +485,25 @@ function thumb(p) {
   return '<span class="thumb">' + (p.img ? '<img src="' + esc(p.img) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : esc((p.name || '?').trim().charAt(0).toUpperCase())) + '</span>';
 }
 
-function showProduct(p, notice, instant) {
-  const { text, r } = check(p);
-  if (p.code && products[p.code]) { products[p.code].seen = Date.now(); save(); }
-  renderVerdict(r);
-  const day = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-  const src = p.source === 'off'
-    ? 'From <a href="' + OFF + '/product/' + encodeURIComponent(p.code) + '" target="_blank" rel="noopener">Open Food Facts</a>'
-    : p.source === 'usda' ? 'From <a href="https://fdc.nal.usda.gov/' + (p.fdcId ? 'food-details/' + encodeURIComponent(p.fdcId) + '/nutrients' : '') + '" target="_blank" rel="noopener">USDA FoodData Central</a>'
-    : p.source === 'shared' ? 'From the Okay2Eat community database' : 'Ingredients you entered, ' + day(p.at);
-  // Say clearly when a result didn't come from the barcode database.
-  const banner = p.source === 'usda'
+const day = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+// Says clearly when a result didn't come from the barcode database.
+function sourceNote(p) {
+  return p.source === 'usda'
     ? 'Not found in Open Food Facts. This result uses the ingredient list the maker gave the USDA' + (p.updated ? ', last updated ' + day(p.updated) : '') + '.'
     : p.source === 'shared'
     ? 'Not found in the barcode database (Open Food Facts). This result uses Okay2Eat’s own database, from ingredients another user added on ' + day(p.added || p.at) + '.'
     : p.source === 'you' && p.share ? 'Not found in the barcode database (Open Food Facts). This uses the ingredients you added' + (p.sharedOk ? ', which are shared with everyone who scans this barcode.' : '.') : '';
+}
+
+function showProduct(p, notice, instant) {
+  const { text, r } = check(p);
+  if (p.code && products[p.code]) { products[p.code].seen = Date.now(); save(); }
+  renderVerdict(r);
+  const src = p.source === 'off'
+    ? 'From <a href="' + OFF + '/product/' + encodeURIComponent(p.code) + '" target="_blank" rel="noopener">Open Food Facts</a>'
+    : p.source === 'usda' ? 'From <a href="https://fdc.nal.usda.gov/' + (p.fdcId ? 'food-details/' + encodeURIComponent(p.fdcId) + '/nutrients' : '') + '" target="_blank" rel="noopener">USDA FoodData Central</a>'
+    : p.source === 'shared' ? 'From the Okay2Eat community database' : 'Ingredients you entered, ' + day(p.at);
+  const banner = sourceNote(p);
   const known = p.code && products[p.code];
   const nameHtml = p.source === 'off' || p.source === 'usda' ? '<b>' + esc(p.name || 'Unnamed product') + '</b>'
     : '<button class="name-edit" id="b-rename" aria-label="Edit product name"><b>' + esc(p.name || 'Add a product name') + '</b>' + icon('edit') + '</button>';
@@ -524,7 +535,7 @@ function toggleStar() {
   p.star = !p.star;
   save();
   pushProduct(p, true);
-  $('b-star').outerHTML = starBtn(p.star);
+  if ($('b-star')) $('b-star').outerHTML = starBtn(p.star);
   toast(p.star ? 'Saved. Find it under History › Saved' : 'Removed from Saved');
   if (currentTab === 'history') renderHistory();
 }
@@ -691,7 +702,8 @@ function openEnter(code, title, msg, base, share) {
   $('enter-msg').textContent = msg;
   $('enter-msg').hidden = !msg;
   $('ocr').hidden = true;
-  photosRead = 0; photoTexts = []; lastMerged = ''; unread = []; photoButtons();
+  stopReading();
+  photosRead = 0; photoTexts = []; lastMerged = ''; unread = []; photoFailed = false; photoButtons();
   $('b-sample').hidden = !!code;
   $('txt').value = code && products[code] && products[code].text ? products[code].text : '';
   // For a barcode nobody has named yet, let people add a name (it's shared along with the ingredients).
@@ -728,6 +740,13 @@ async function submitEnter() {
       return;
     }
   }
+  // Same for a photo that couldn't be opened: whatever was on it hasn't been checked.
+  if (photosRead > 0 && photoFailed && text === lastMerged.trim() && analyse(text, list).ok) {
+    const m = $('ocr-msg'); $('ocr').hidden = false;
+    m.textContent = 'One of your photos couldn’t be opened, so Okay2Eat can’t say this is safe. Add that photo again, or type the missing ingredients, then tap Check.';
+    m.classList.add('warn'); buzz([30, 60, 30]);
+    return;
+  }
   $('enter').close();
   if (current) {
     const old = products[current] || enterProduct || {};
@@ -735,11 +754,13 @@ async function submitEnter() {
       source: 'you', share: enterShare, photo: photosRead > 0, unread: skipped, at: Date.now(), seen: Date.now() };
     products[current] = p; save(); render();
     pushProduct(p);
+    // The answer comes first; sharing can take a while on a bad signal.
+    showProduct(p);
     const shared = p.share ? await shareProduct(p) : null;
-    showProduct(products[p.code]);
+    if (shared && $('result').open && current === p.code) $('srcnote-txt').textContent = sourceNote(products[p.code] || p);
     toast(shared === 'ok' ? 'Saved and shared with everyone'
       : shared === 'exists' ? 'Saved on this phone. Sign in to change the shared version.'
-      : p.share && accountsOn ? 'Saved on this phone. It’ll be shared when you’re back online.' : 'Saved for barcode ' + current);
+      : p.share && accountsOn ? 'Saved on this phone. It’ll be shared when you’re back online.' : 'Saved for barcode ' + p.code);
   } else {
     showText(text, photosRead > 0, skipped);
   }
@@ -750,8 +771,10 @@ let tessLoad = null;
 function loadTesseract() {
   if (window.Tesseract) return Promise.resolve();
   if (!tessLoad) tessLoad = new Promise((ok, no) => {
-    const s = document.createElement('script'); s.src = TESSERACT; s.onload = ok;
-    s.onerror = () => { tessLoad = null; no(new Error('Couldn’t load the text reader. Are you online?')); };
+    const s = document.createElement('script'); s.src = TESSERACT;
+    const fail = () => { tessLoad = null; s.remove(); no(new Error('Couldn’t load the text reader. Are you online?')); };
+    s.onerror = fail;
+    const to = setTimeout(fail, 30000); s.onload = () => { clearTimeout(to); ok(); };
     document.head.appendChild(s);
   });
   return tessLoad;
@@ -759,12 +782,13 @@ function loadTesseract() {
 function shrink(file, max = 2000) {
   return new Promise((ok, no) => {
     const img = new Image(); const u = URL.createObjectURL(file);
-    img.onload = () => {
+    img.onload = () => { try { // an error in here would otherwise leave the caller waiting for ever
+      if (!img.width || !img.height) throw new Error('empty picture');
       // Small photos are enlarged (up to 2.5x): the text reader needs letters of a decent size.
       const s = Math.min(2.5, max / Math.max(img.width, img.height));
-      const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); ok(c);
-    };
+      const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.width * s)); c.height = Math.max(1, Math.round(img.height * s));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); ok(c);
+    } catch (e) { no(new Error('Couldn’t open that photo')); } finally { URL.revokeObjectURL(u); } };
     img.onerror = () => { URL.revokeObjectURL(u); no(new Error('Couldn’t open that photo')); };
     img.src = u;
   });
@@ -772,6 +796,7 @@ function shrink(file, max = 2000) {
 // Text read from each photo in this sheet so far. Several photos (sides of a round pack) are joined into one list
 // by js/merge.js, which drops the overlap between neighbouring photos.
 let photosRead = 0, photoTexts = [], lastMerged = '', unread = [];
+let photoFailed = false; // a photo couldn't be opened or read at all, so part of the list may be missing
 const ROUND_TIP = 'Round or curved pack? Take one photo per side, or pick several at once, with a little overlap. Okay2Eat joins them into one list.';
 function photoButtons() {
   const more = photosRead > 0;
@@ -810,7 +835,11 @@ async function readOne(worker, canvas) {
   const box = findListBox(lines, canvas.width, canvas.height);
   // A Spanish list is read again with the Spanish text reader (accents, ñ). The first pass is English.
   const spanish = box ? box.lang === 'es' : isSpanish(whole);
-  if (spanish) await worker.reinitialize('spa');
+  if (spanish) {
+    // Offline, or the Spanish reader won't load: keep the first reading. It's still checked for being readable.
+    try { await worker.reinitialize('spa'); }
+    catch (e) { await worker.reinitialize('eng'); return bestReading('', whole, redTerms(true), knownTerms()); }
+  }
   try {
     if (!box) {
       if (!spanish) return bestReading('', whole, redTerms(), knownTerms());
@@ -830,30 +859,60 @@ async function readBox(worker, canvas, box, whole, spanish) {
   g.drawImage(canvas, box.left, box.top, box.width, box.height, 0, 0, crop.width, crop.height);
   await worker.setParameters({ tessedit_pageseg_mode: '4' }); // one column of text
   const second = trimList((await worker.recognize(crop)).data.text);
+  freeCanvas(crop);
   return bestReading(second, whole, redTerms(spanish), knownTerms());
 }
 
+// iPhones close a page that holds too many big pictures, so each one is let go as soon as it's been read.
+const freeCanvas = c => { c.width = c.height = 0; };
+// Closing the sheet (or opening it for another product) stops the reading, so a slow photo can't
+// drop its text onto the next product. So does a reader that makes no progress for a minute.
+let reading = null;
+function stopReading() {
+  if (!reading) return;
+  const r = reading; reading = null; // no longer the current one, so it changes nothing on screen
+  r.stop(new Error('stopped'));
+  for (const id of ['b-enter-photo', 'b-enter-upload', 'b-check']) $(id).disabled = false;
+}
+$('enter').addEventListener('close', () => { if (!$('enter').open) stopReading(); });
+
 async function readLabel(files, pre = []) {
+  stopReading();
+  const me = reading = {};
+  const stopped = new Promise((ok, no) => { me.stop = why => { me.why = why; no(why); }; }); stopped.catch(() => {});
+  const orStop = p => { Promise.resolve(p).catch(() => {}); return Promise.race([p, stopped]); };
+  let dog; const alive = () => { clearTimeout(dog); dog = setTimeout(() => me.stop(new Error('Reading the photo is taking too long. Try again, or type the ingredients instead.')), 60000); };
+  alive();
   const m = $('ocr-msg'), bar = $('ocr-bar'), n = files.length;
   $('ocr').hidden = false; bar.style.width = '4%'; m.classList.remove('warn');
   m.textContent = 'Reading the label… the first time takes a little longer.';
-  $('b-enter-photo').disabled = $('b-enter-upload').disabled = true;
-  let worker, got = 0, step = 0;
+  // Check waits too: half a list must not come out green.
+  const lock = on => { for (const id of ['b-enter-photo', 'b-enter-upload', 'b-check']) $(id).disabled = on; };
+  lock(true);
+  photoFailed = false;
+  let worker, making, got = 0, step = 0;
   const label = () => n > 1 ? 'Reading photo ' + (step + 1) + ' of ' + n + '… ' : 'Reading the label… ';
   try {
-    await loadTesseract();
+    await orStop(loadTesseract());
     bar.style.width = '10%';
-    worker = await window.Tesseract.createWorker('eng', 1, {
-      logger: x => { if (x.status === 'recognizing text') { const pct = Math.round(x.progress * 100); bar.style.width = (10 + (step + x.progress) / n * 90) + '%'; m.textContent = label() + pct + '%'; } },
+    making = window.Tesseract.createWorker('eng', 1, {
+      errorHandler: () => {}, // failures also reject the call that caused them
+      logger: x => { if (reading !== me) return; alive(); if (x.status === 'recognizing text') { const pct = Math.round(x.progress * 100); bar.style.width = (10 + (step + x.progress) / n * 90) + '%'; m.textContent = label() + pct + '%'; } },
     });
+    worker = await orStop(making);
     for (; step < n; step++) {
       let canvas;
-      try { canvas = pre[step] || await shrink(files[step]); } catch (e) { continue; }
+      try { canvas = pre[step] || await orStop(shrink(files[step])); } catch (e) { if (reading !== me || e === me.why) throw e; photoFailed = true; continue; }
+      alive();
       // A barcode in the photo is a bonus: use it if we don't have one yet.
       if (!current) {
-        try { const det = await getDetector(); const f = await det.detect(canvas); const c = f.map(b => digits(b.rawValue)).find(validBarcode); if (c) { current = c; enterShare = true; } } catch (e) { /* no barcode, fine */ }
+        try { const f = await orStop(getDetector().then(det => det.detect(canvas))); const c = f.map(b => digits(b.rawValue)).find(validBarcode); if (c && reading === me) { current = c; enterShare = true; } } catch (e) { /* no barcode, fine */ }
       }
-      const { text, unread: missed } = await readOne(worker, canvas);
+      let out;
+      // One photo that can't be read mustn't lose the others.
+      try { out = await orStop(readOne(worker, canvas)); } catch (e) { if (reading !== me || e === me.why) throw e; photoFailed = true; continue; } finally { freeCanvas(canvas); }
+      if (reading !== me) return;
+      const { text, unread: missed } = out;
       if (!text) continue;
       // If the text was edited since the last photo, keep the edited version as the base.
       if (photosRead > 0 && $('txt').value !== lastMerged) { photoTexts = [$('txt').value]; unread = []; }
@@ -864,17 +923,20 @@ async function readLabel(files, pre = []) {
     }
     bar.style.width = '100%';
     if (!got) { m.textContent = 'Couldn’t find an ingredient list in this photo. Try a close, sharp photo of just the ingredients, or type them.'; m.classList.add('warn'); return; }
-    m.textContent = (got < n ? 'Read ' + got + ' of ' + n + ' photos. ' : photosRead > 1 ? '' : 'Done. ') +
+    if (photoFailed) m.classList.add('warn');
+    m.textContent = (photoFailed ? 'One of the photos couldn’t be opened, so ingredients may be missing. Add it again. ' : '') + (got < n ? 'Read ' + got + ' of ' + n + ' photos. ' : photosRead > 1 ? '' : 'Done. ') +
       (photosRead > 1 ? 'Joined ' + photosRead + ' photos into one list and removed the overlap. ' : '') +
       (unread.length ? 'Couldn’t read: ' + quoted(unread) + '. If any of these is an ingredient, type it in. ' : '') +
       'Photo reading isn’t perfect: compare the text with the pack, fix any mistakes, then tap Check.' +
       (current ? ' It’ll be saved for barcode ' + current + '.' : '');
   } catch (e) {
+    if (reading !== me) return;
     m.textContent = (e && e.message) || 'Couldn’t read the photo. Type the ingredients instead.';
+    m.classList.add('warn');
   } finally {
-    $('b-enter-photo').disabled = $('b-enter-upload').disabled = false;
-    photoButtons();
-    if (worker) worker.terminate().catch(() => {});
+    clearTimeout(dog);
+    if (reading === me) { reading = null; lock(false); photoButtons(); }
+    if (making) Promise.resolve(making).then(w => w.terminate()).catch(() => {});
   }
 }
 
@@ -884,12 +946,12 @@ let accountsOn = false, syncTimer = null, lastSynced = null;
 const DIRTY = 'okay2eat.dirty';
 
 async function api(path, opts = {}) {
-  const r = await fetch(path, {
+  const r = await fetchJson(path, {
     method: opts.method || 'GET', credentials: 'same-origin',
     headers: opts.body ? { 'Content-Type': 'application/json' } : {},
     body: opts.body ? JSON.stringify(opts.body) : undefined,
-  });
-  let j = null; try { j = await r.json(); } catch (e) { /* empty */ }
+  }, 15000);
+  const j = r.json;
   if (!r.ok) { const e = new Error((j && j.error) || 'HTTP ' + r.status); e.status = r.status; e.code = j && j.error; throw e; }
   return j;
 }
@@ -912,15 +974,17 @@ function syncNote(m) { $('acct-sync').textContent = m; }
 function queueListSync() {
   if (!account) return;
   if (JSON.stringify(list) === lastSynced) return;
-  localStorage.setItem(DIRTY, '1');
+  store.set(DIRTY, '1');
   clearTimeout(syncTimer);
   syncTimer = setTimeout(pushList, 600);
 }
 async function pushList() {
   if (!account) return;
   try {
+    const sent = JSON.stringify(list);
     await api('/api/list', { method: 'PUT', body: { items: list } });
-    lastSynced = JSON.stringify(list); localStorage.removeItem(DIRTY);
+    lastSynced = sent;
+    if (JSON.stringify(list) === sent) store.remove(DIRTY); // changed again meanwhile? the next push clears it
     syncNote('Synced to your account');
   } catch (e) {
     if (e.status === 401) return signedOutByServer();
@@ -945,10 +1009,14 @@ async function shareProduct(p) {
   } catch (e) { return null; }
 }
 // Retry anything added while offline (or before sharing existed).
-function shareMissing() {
+async function shareMissing() {
   // Entries saved by older versions have no share flag: share those too (Open Food Facts still wins on lookup).
-  Object.values(products).filter(p => p.source === 'you' && p.share !== false && !p.sharedOk)
-    .forEach(p => { p.share = true; shareProduct(p); });
+  // One at a time: a long history sent all at once would swamp a weak connection.
+  if (!accountsOn || shareMissing.busy) return;
+  shareMissing.busy = true;
+  try {
+    for (const p of Object.values(products)) if (p.source === 'you' && p.share !== false && !p.sharedOk) { p.share = true; await shareProduct(p); }
+  } finally { shareMissing.busy = false; }
 }
 async function deleteProducts() {
   if (!account) return;
@@ -957,18 +1025,19 @@ async function deleteProducts() {
 
 // Bring the server's copy onto the phone. mergeLocal: also keep what was on the phone (first sign-in).
 async function applyServerData(data, mergeLocal) {
-  const server = Array.isArray(data.list) ? data.list : [];
-  const dirty = localStorage.getItem(DIRTY) === '1';
+  data = data || {};
+  const server = safeList(data.list), incoming = (Array.isArray(data.products) ? data.products : []).map(safeProduct).filter(Boolean);
+  const dirty = store.get(DIRTY) === '1';
   if (mergeLocal || dirty || data.list == null) {
     const merged = [...server];
     for (const it of list) if (!merged.some(x => (x.k && x.k === it.k) || (x.c && it.c && x.c === it.c))) merged.push(it);
     list = merged;
   } else {
-    list = server.filter(it => (it.k && K[it.k]) || it.c);
+    list = server;
   }
-  for (const p of data.products || []) if (p && p.code) products[p.code] = { ...products[p.code], ...p };
+  for (const p of incoming) products[p.code] = { ...products[p.code], ...p };
   if (mergeLocal) {
-    Object.values(products).filter(p => (p.source === 'you' || p.star) && !(data.products || []).some(x => x.code === p.code)).forEach(p => pushProduct(p, p.star));
+    Object.values(products).filter(p => (p.source === 'you' || p.star) && !incoming.some(x => x.code === p.code)).forEach(p => pushProduct(p, p.star));
   }
   lastSynced = JSON.stringify(server);
   save(); render();
@@ -1012,14 +1081,15 @@ function drawOtp() {
 // Backup sign-in key kept in the app's own storage (see /api/auth/resume on the server).
 const DEVICE = 'okay2eat.device';
 async function resumeSession() {
-  const device = localStorage.getItem(DEVICE);
+  const device = store.get(DEVICE);
   if (!device) return null;
   try { return await api('/api/auth/resume', { method: 'POST', body: { device } }); }
-  catch (e) { if (e.status === 401) localStorage.removeItem(DEVICE); return null; }
+  catch (e) { if (e.status === 401) store.remove(DEVICE); return null; }
 }
 
 async function signedIn(r) {
-  if (r.device) localStorage.setItem(DEVICE, r.device);
+  if (r.device) store.set(DEVICE, r.device);
+  accountsOn = true;
   account = { email: r.user.email };
   await applyServerData(r, true); // keeps anything that was on the phone
   renderAccount(); showGate(false);
@@ -1048,8 +1118,8 @@ async function initAccount() {
     }
     // Offline: a phone that was signed in keeps working from its copy.
     accountsOn = !!account;
-    if (account) { syncNote('Offline. Using the copy on this phone.'); showGate(false); if (!list.length) setup.open(); }
-    else gateMsg('login-msg', 'You’re offline. Connect to the internet to sign in.');
+    if (account) { syncNote(e.status ? 'Can’t reach your account right now. Using the copy on this phone.' : 'Offline. Using the copy on this phone.'); showGate(false); if (!list.length) setup.open(); }
+    else gateMsg('login-msg', e.status || navigator.onLine ? 'Can’t reach Okay2Eat right now. Wait a minute and try again.' : 'You’re offline. Connect to the internet to sign in.');
     return;
   }
   accountsOn = true;
@@ -1069,7 +1139,8 @@ async function initAccount() {
   if (me.user) {
     account = { email: me.user.email };
     showGate(false);
-    await applyServerData(await api('/api/data'), false);
+    try { await applyServerData(await api('/api/data'), false); }
+    catch (e) { syncNote('Can’t reach your account right now. Using the copy on this phone.'); }
     renderAccount();
     afterReady();
   } else {
@@ -1126,17 +1197,17 @@ $('f-otp').onsubmit = async e => {
   } finally { $('b-otp').disabled = false; }
 };
 $('b-logout').onclick = async () => {
-  try { await api('/api/auth/logout', { method: 'POST', body: { device: localStorage.getItem(DEVICE) || '' } }); } catch (e) { /* signing out locally anyway */ }
-  localStorage.removeItem(DEVICE);
+  try { await api('/api/auth/logout', { method: 'POST', body: { device: store.get(DEVICE) || '' } }); } catch (e) { /* signing out locally anyway */ }
+  store.remove(DEVICE);
   // Remove this person's data from the phone so the next person starts clean.
   account = null; list = []; products = {}; lastSynced = null; prev = null;
-  localStorage.removeItem(DIRTY);
+  store.remove(DIRTY);
   $('b-undo').hidden = true; $('email').value = ''; gateMsg('login-msg', '');
   save(); render(); renderAccount();
   gateStep(false); showGate(accountsOn);
   if (!accountsOn) setup.open();
 };
-window.addEventListener('online', () => { if (account && localStorage.getItem(DIRTY) === '1') pushList(); shareMissing(); });
+window.addEventListener('online', () => { if (account && store.get(DIRTY) === '1') pushList(); shareMissing(); });
 
 // ================================================================ wiring
 for (const b of document.querySelectorAll('.tabbar [data-tab]')) b.onclick = () => tab(b.dataset.tab);
@@ -1334,6 +1405,15 @@ const setup = createSetup({
   onDone: () => { tab('scan'); if (list.length) toast('Your list is ready'); },
 });
 
+// Last line of defence: if something unexpected goes wrong mid-scan, clear the stuck "Looking up…" sheet
+// and say so, rather than leaving a frozen screen.
+function recover(e) {
+  console.error('Okay2Eat', (e && (e.reason || e.error || e.message)) || e);
+  if ($('result').open && $('verdict').classList.contains('busy')) { closeSheet($('result')); toast('Something went wrong. Please try that again.'); }
+}
+window.addEventListener('error', e => { if (e.error) recover(e); });
+window.addEventListener('unhandledrejection', recover);
+
 load(); render(); renderAccount();
 tab('scan');
 // Signed-in phones open straight away from their copy; everyone else sees the sign-in screen first.
@@ -1348,3 +1428,4 @@ if (qs && list.length) { $('code').value = digits(qs); lookup(qs); }
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
+if (window.okay2eatStarted) window.okay2eatStarted();

@@ -86,6 +86,9 @@ export const K = {
     t: ['mushroom','mushrooms','mushroom extract','shiitake','porcini','truffle','mycoprotein','quorn'], m: ['yeast extract'], x: [] },
 };
 
+// Names like "constructor" exist on every plain object; without this they'd pass as ingredient groups.
+Object.setPrototypeOf(K, null);
+
 export const PRESETS = [
   { id: 'top9', l: 'Top allergens', d: 'US top 9', k: ['milk','egg','peanut','treenut','wheat','soy','fish','shellfish','sesame'] },
   { id: 'eu14', l: 'EU 14 allergens', d: 'Adds gluten, celery, mustard, lupin, sulphites',
@@ -119,7 +122,18 @@ export const norm = s => ' ' + deacc(String(s).toLowerCase())
   .replace(/[‘’]/g, "'")
   .replace(/\s+/g, ' ') + ' ';
 
-const rx = t => new RegExp('(^|[^a-z0-9])(' + escRe(deacc(t.toLowerCase())) + ')(?=[^a-z0-9]|$)', 'gi');
+// Built once per term: History checks every saved product, and rebuilding these each time froze long lists.
+const rxCache = new Map();
+function rx(t) {
+  let r = rxCache.get(t);
+  if (!r) {
+    if (rxCache.size > 5000) rxCache.clear();
+    r = new RegExp('(^|[^a-z0-9])(' + escRe(deacc(t.toLowerCase())) + ')(?=[^a-z0-9]|$)', 'gi');
+    rxCache.set(t, r);
+  }
+  r.lastIndex = 0;
+  return r;
+}
 
 // Spanish labels: Spanish names for every group are checked too (js/terms-es.js). Only when the text
 // reads as Spanish, so a short Spanish word can't misfire inside an English label.
